@@ -112,7 +112,7 @@
   }
   function okrLink(o, withTitle) {
     if (!o) return '–';
-    return '<a href="okr.html?id=' + encodeURIComponent(o.id) + '" class="okr-link"><span class="code">' + esc(o.code) + '</span>' + (withTitle === false ? '' : ' ' + esc(o.title)) + '</a>';
+    return '<a href="okr.html?id=' + encodeURIComponent(o.id) + '" class="okr-link' + (withTitle === false ? ' code-only' : '') + '"><span class="code">' + esc(o.code) + '</span>' + (withTitle === false ? '' : ' ' + esc(o.title)) + '</a>';
   }
   function kpi(labelText, value, sub, tone) {
     return '<div class="kpi' + (tone ? ' kpi-' + tone : '') + '"><div class="kpi-label">' + esc(labelText) + '</div><div class="kpi-value">' + value + '</div>' + (sub ? '<div class="kpi-sub">' + sub + '</div>' : '') + '</div>';

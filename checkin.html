@@ -53,8 +53,8 @@
       }) +
       '<div class="grid grid-kpi" style="margin-block-end:20px">' +
         U.kpi('Goals you can update', updatable.length, 'Owned, co-owned, your team’s or your department’s') +
-        U.kpi('Due for a check-in', due, 'No update in the last ' + cadenceDays + ' days', 'warn') +
-        U.kpi('Overdue', updatable.filter(O.isOverdue).length, 'Past due date and not complete', 'bad') +
+        U.kpi('Due for a check-in', due, 'No update in the last ' + cadenceDays + ' days', due ? 'warn' : '') +
+        U.kpi('Overdue', updatable.filter(O.isOverdue).length, 'Past due date and not complete', updatable.filter(O.isOverdue).length ? 'bad' : '') +
         U.kpi('Updated automatically', updatable.filter(function (x) { return x.dataSource; }).length, 'From Power BI, Excel, APIs or Planner', 'info') +
         U.kpi('Check-ins this week', thisWeek, 'Across the goals above') + '</div>' +
       '<form class="filters" aria-label="Filter the list"><fieldset class="field" style="padding:6px 10px"><legend>Show</legend><div class="radio-row">' +

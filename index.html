@@ -59,8 +59,8 @@
       html += '<div class="grid grid-kpi" style="margin-block-end:20px">' +
         U.kpi('Objectives in cycle', objectives.length, goals.length + ' company goals · ' + krs.length + ' key results') +
         U.kpi('Average goal progress', O.pct(O.avg(goals, function (g) { return g.progress; })), 'Weighted roll-up of key results', 'info') +
-        U.kpi('Key results on track', onOrDone + '<span class="muted" style="font-size:18px"> / ' + krs.length + '</span>', (krCounts.AtRisk || 0) + ' at risk · ' + (krCounts.OffTrack || 0) + ' off track', 'warn') +
-        U.kpi('Needs attention', attention.length, attention.filter(O.isOverdue).length + ' overdue · ' + attention.filter(O.isStale).length + ' without a recent check-in', 'bad') +
+        U.kpi('Key results on track', onOrDone + '<span class="muted"> / ' + krs.length + '</span>', (krCounts.AtRisk || 0) + ' at risk · ' + (krCounts.OffTrack || 0) + ' off track', !krs.length ? '' : onOrDone / krs.length >= 0.75 ? 'good' : onOrDone / krs.length >= 0.5 ? 'warn' : 'bad') +
+        U.kpi('Needs attention', attention.length, attention.filter(O.isOverdue).length + ' overdue · ' + attention.filter(O.isStale).length + ' without a recent check-in', attention.filter(O.isOverdue).length ? 'bad' : attention.length ? 'warn' : '') +
         (O.can.nav('approvals') ? U.kpi('Waiting for my approval', pending.length, pending.length ? '<a href="approvals.html">Review now</a>' : 'Nothing waiting')
           : U.kpi('Unread notifications', O.unreadCount(), '<a href="notifications.html">Open notifications</a>')) + '</div>';
     }
@@ -91,7 +91,7 @@
         U.chartCard({ id: 'kr-status', title: 'Key results by status', desc: krs.length + ' key results in ' + O.periodLabel(), chart: U.statusDonut(krCounts, 'key results'), table: U.statusTable(krCounts) }) +
         U.chartCard({
           id: 'dept-progress', title: 'Progress by department', desc: 'Average progress of each department’s key results',
-          chart: U.hbars(depts.map(function (d) { return { label: d.label, value: d.value, sub: d.count + ' key results', href: 'explorer.html?dept=' + d.id, tip: d.label + ': ' + Math.round(d.value) + '% average across ' + d.count + ' key results' }; })),
+          chart: U.hbars(depts.map(function (d) { return { label: d.label, value: d.value, status: 'neutral', sub: d.count + ' key results', href: 'explorer.html?dept=' + d.id, tip: d.label + ': ' + Math.round(d.value) + '% average across ' + d.count + ' key results' }; })),
           table: U.simpleTable(['Department', 'Key results', 'Average progress'], depts.map(function (d) { return [esc(d.label), d.count, Math.round(d.value) + '%']; }), 'Progress by department'),
         }) + '</div>';
     }

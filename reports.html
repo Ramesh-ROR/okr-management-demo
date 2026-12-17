@@ -34,7 +34,7 @@
       U.kpi('Average goal progress', O.pct(O.avg(goals, function (g) { return g.progress; })), goals.length + ' goals', 'info') +
       U.kpi('Objectives on track', ((objCounts.OnTrack || 0) + (objCounts.Completed || 0)) + ' / ' + objectives.length, (objCounts.AtRisk || 0) + ' at risk · ' + (objCounts.OffTrack || 0) + ' off track') +
       U.kpi('Key results completed', (krCounts.Completed || 0) + ' / ' + krs.length, O.pct(krs.length ? ((krCounts.Completed || 0) / krs.length) * 100 : 0) + ' of key results') +
-      U.kpi('Overdue items', all.filter(O.isOverdue).length, 'Past due date, not complete', 'bad') + '</div>' +
+      U.kpi('Overdue items', all.filter(O.isOverdue).length, 'Past due date, not complete', all.filter(O.isOverdue).length ? 'bad' : '') + '</div>' +
       '<div class="grid grid-2" style="margin-block-end:16px">' +
       U.chartCard({
         id: 'goals', title: 'Goal progress', desc: 'Weighted roll-up; colour shows status',
