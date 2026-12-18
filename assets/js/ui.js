@@ -47,6 +47,10 @@
     send: '<path d="M4 12 20 4l-4 16-4-6z"/><path d="m12 14 8-10"/>',
     mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 7 8.5-7"/>',
     flag: '<path d="M5 21V4"/><path d="M5 4h12l-2 4 2 4H5"/>',
+    calendar: '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+    more: '<circle cx="5.5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18.5" cy="12" r="1.4"/>',
+    flask: '<path d="M9 3h6M10 3v6.5L4.6 18.4A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.4-2.6L14 9.5V3"/><path d="M7.2 15h9.6"/>',
+    target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.75"/><circle cx="12" cy="12" r="1.2"/>',
   };
   function icon(name, cls) {
     return '<svg class="icon ' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + (P[name] || '') + '</svg>';
@@ -332,18 +336,53 @@
   }
 
   // ---------------------------------------------------------------- page shell
-  var NAV = [
-    { key: 'home', href: 'index.html', label: 'Home' },
-    { key: 'explorer', href: 'explorer.html', label: 'Goals & OKRs' },
-    { key: 'checkin', href: 'checkin.html', label: 'Check-in' },
-    { key: 'meetings', href: 'meetings.html', label: '1:1 meetings' },
-    { key: 'people', href: 'people.html', label: 'People' },
-    { key: 'approvals', href: 'approvals.html', label: 'Approvals' },
-    { key: 'reports', href: 'reports.html', label: 'Reports' },
-    { key: 'notifications', href: 'notifications.html', label: 'Notifications' },
-    { key: 'teams', href: 'teams.html', label: 'Teams & Outlook' },
-    { key: 'admin', href: 'admin.html', label: 'Administration' },
+  var NAV = {
+    home: { href: 'index.html', label: 'Home' },
+    explorer: { href: 'explorer.html', label: 'Goals & OKRs', short: 'Goals' },
+    checkin: { href: 'checkin.html', label: 'Check-in' },
+    meetings: { href: 'meetings.html', label: '1:1 meetings', short: '1:1s' },
+    people: { href: 'people.html', label: 'People' },
+    approvals: { href: 'approvals.html', label: 'Approvals' },
+    reports: { href: 'reports.html', label: 'Reports' },
+    notifications: { href: 'notifications.html', label: 'Notifications' },
+    teams: { href: 'teams.html', label: 'Teams & Outlook', short: 'Teams' },
+    admin: { href: 'admin.html', label: 'Administration', short: 'Admin' },
+  };
+  /** Sidebar groups. Notifications are not listed: they live in the top-bar bell. */
+  var NAV_GROUPS = [
+    { label: '', keys: ['home', 'explorer'] },
+    { label: 'My work', keys: ['checkin', 'meetings', 'approvals'] },
+    { label: 'Organisation', keys: ['people', 'reports'] },
+    { label: 'Workspace', keys: ['teams', 'admin'] },
   ];
+  /** Mobile tab bar: Home and Goals, then the first two of these the role can open, then "More". */
+  var TAB_PRIORITY = ['checkin', 'approvals', 'meetings', 'reports', 'people'];
+  var IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || '');
+
+  function navCounts() {
+    return {
+      notifications: O.unreadCount(),
+      approvals: O.pendingForMe().length,
+      meetings: O.myMeetings().filter(function (m) { return m.status === 'Scheduled' && O.daysSince(m.date) <= 0 && O.daysSince(m.date) >= -7; }).length,
+    };
+  }
+  function navLink(key, navKey, counts, short) {
+    var n = NAV[key], count = counts[key] || 0, active = key === navKey;
+    var text = short && n.short ? n.short : n.label;
+    return '<a href="' + n.href + '" class="nav-link' + (active ? ' active' : '') + '"' + (active ? ' aria-current="page"' : '') + (short ? '' : ' title="' + esc(n.label) + '"') +
+      ' data-nav="' + key + '" data-label="' + esc(text) + '"' + (count ? ' aria-label="' + esc(text + ', ' + count + ' new') + '"' : '') + '>' +
+      icon(key) + '<span class="nav-label">' + esc(text) + '</span><span class="nav-badge" aria-hidden="true"' + (count ? '' : ' hidden') + '>' + count + '</span></a>';
+  }
+  function navGroupsHtml(navKey, counts, prefix) {
+    return NAV_GROUPS.map(function (g, i) {
+      var keys = g.keys.filter(function (k) { return O.can.nav(k); });
+      if (!keys.length) return '';
+      var id = prefix + '-navg-' + i;
+      return '<div class="nav-group">' + (g.label ? '<div class="nav-group-label" id="' + id + '">' + esc(g.label) + '</div>' : '') +
+        '<ul' + (g.label ? ' aria-labelledby="' + id + '"' : '') + '>' + keys.map(function (k) { return '<li>' + navLink(k, navKey, counts) + '</li>'; }).join('') + '</ul></div>';
+    }).join('');
+  }
+  function bellLabel(n) { return 'Notifications' + (n ? ', ' + n + ' unread' : ''); }
 
   function shell(navKey, title) {
     document.title = title + ' · OKR Management System';
@@ -356,14 +395,7 @@
     var me = O.currentUser();
     var role = O.prefs.role;
     var cyc = O.currentCycle();
-    var badges = { notifications: O.unreadCount(), approvals: O.pendingForMe().length, meetings: O.myMeetings().filter(function (m) { return m.status === 'Scheduled' && O.daysSince(m.date) <= 0 && O.daysSince(m.date) >= -7; }).length };
-
-    var nav = NAV.filter(function (n) { return O.can.nav(n.key); }).map(function (n) {
-      var count = badges[n.key] || 0;
-      var active = n.key === navKey;
-      return '<li><a href="' + n.href + '" class="nav-link' + (active ? ' active' : '') + '"' + (active ? ' aria-current="page"' : '') + ' title="' + esc(n.label) + '" data-nav="' + n.key + '"' +
-        (count ? ' aria-label="' + esc(n.label + ', ' + count + ' new') + '"' : '') + '>' + icon(n.key) + '<span class="nav-label">' + esc(n.label) + '</span><span class="nav-badge" aria-hidden="true"' + (count ? '' : ' hidden') + '>' + count + '</span></a></li>';
-    }).join('');
+    var counts = navCounts();
 
     var cycleOptions = O.db.cycles.map(function (c) {
       return '<optgroup label="' + esc(c.name + ' – ' + c.status) + '">' + O.PERIODS.map(function (p) {
@@ -373,44 +405,54 @@
       }).join('') + '</optgroup>';
     }).join('');
 
+    var tabKeys = ['home', 'explorer'].concat(TAB_PRIORITY.filter(function (k) { return O.can.nav(k); }).slice(0, 2)).filter(function (k) { return O.can.nav(k); });
+    var bell = O.can.nav('notifications') ?
+      '<div class="pop-wrap"><button type="button" class="icon-btn' + (navKey === 'notifications' ? ' active' : '') + '" id="bell" aria-expanded="false" aria-controls="bell-panel" aria-label="' + esc(bellLabel(counts.notifications)) + '" title="Notifications">' +
+      icon('notifications') + '<span class="bell-count" aria-hidden="true"' + (counts.notifications ? '' : ' hidden') + '>' + counts.notifications + '</span></button>' +
+      '<div class="popover bell-panel" id="bell-panel" role="region" aria-label="Latest notifications" hidden></div></div>' : '';
+
     var app = document.getElementById('app');
     app.innerHTML =
       '<a class="skip-link" href="#main">Skip to main content</a>' +
-      '<div class="demo-banner" role="note">' + icon('info') + '<span>Demo environment with fictitious data – not an official DEWA system</span></div>' +
       '<header class="topbar">' +
-      '<a href="index.html" class="wordmark" aria-label="OKR Management System, Transmission Power – home"><span class="wm-main">OKR Management System</span><span class="wm-divider" aria-hidden="true">|</span><span class="wm-sub">Transmission Power</span></a>' +
-      '<form class="topbar-search" role="search" action="explorer.html" method="get"><label for="global-search" class="sr-only">Search goals</label>' + icon('search') +
-      '<input id="global-search" name="q" type="search" placeholder="Search goals by title or code" autocomplete="off" value="' + esc(navKey === 'explorer' ? (O.param('q') || '') : '') + '"><input type="hidden" name="scope" value="all"></form>' +
+      '<div class="brand"><a href="index.html" class="wordmark" aria-label="OKR Management System, Transmission Power – home"><span class="wm-mark" aria-hidden="true">' + icon('target') + '</span>' +
+      '<span class="wm-text"><span class="wm-main">OKR Management System</span><span class="wm-sub">Transmission Power</span></span></a>' +
+      '<button type="button" class="demo-tag" data-demo-open title="Demo environment with fictitious data – not an official DEWA system">Demo</button></div>' +
+      '<form class="topbar-search" role="search" action="explorer.html" method="get"><label for="global-search" class="sr-only">Search goals and pages</label>' + icon('search') +
+      '<input id="global-search" name="q" type="search" placeholder="Search goals, codes and pages" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-results" aria-keyshortcuts="' + (IS_MAC ? 'Meta+K' : 'Control+K') + ' /" value="' + esc(navKey === 'explorer' ? (O.param('q') || '') : '') + '">' +
+      '<kbd class="kbd" aria-hidden="true">' + (IS_MAC ? '⌘K' : 'Ctrl K') + '</kbd><input type="hidden" name="scope" value="all">' +
+      '<div class="popover search-results" id="search-results" role="listbox" aria-label="Search results" hidden></div></form>' +
       '<div class="topbar-controls">' +
-      '<label class="topbar-field"><span>Cycle</span><select id="period-select">' + cycleOptions + '</select></label>' +
-      '<label class="topbar-field"><span>View as</span><select id="role-select">' + O.ROLES.map(function (r) {
-        var u = O.user(O.PERSONAS[r]);
-        return '<option value="' + r + '"' + (r === role ? ' selected' : '') + '>' + esc(O.ROLE_LABELS[r] + ' – ' + u.displayName) + '</option>';
-      }).join('') + '</select></label>' +
+      '<label class="cycle-pick" title="Cycle and period">' + icon('calendar') + '<span class="sr-only">Cycle and period</span><select id="period-select">' + cycleOptions + '</select></label>' +
       (O.db.config.ai.enabled ? '<button type="button" class="btn btn-ai" id="ai-open" aria-haspopup="dialog" aria-controls="ai-drawer">' + icon('ai') + '<span>AI Assist</span></button>' : '') +
-      '<span class="me" title="' + esc(me.displayName + ' – ' + me.jobTitle) + '">' + avatar(me.id, 32) + '<span class="sr-only">Signed in as ' + esc(me.displayName) + '</span></span>' +
+      bell +
+      '<button type="button" class="me-btn" data-demo-open aria-label="' + esc('Viewing as ' + me.displayName + ', ' + O.ROLE_LABELS[role] + ' – switch persona') + '">' + avatar(me.id, 32) +
+      '<span class="me-text" aria-hidden="true"><strong>' + esc(me.displayName) + '</strong><span>' + esc(O.ROLE_LABELS[role]) + '</span></span></button>' +
       '</div></header>' +
+      '<div class="app-body"><nav class="navrail" aria-label="Main navigation">' + navGroupsHtml(navKey, counts, 'side') +
+      '<div class="nav-demo"><p><strong>Demo environment</strong><span>Fictitious data – not an official DEWA system.</span></p>' +
+      '<button type="button" class="btn btn-sm nav-demo-btn" data-demo-open title="Demo settings">' + icon('flask') + '<span>Demo settings</span></button></div></nav>' +
+      '<div class="main-col">' +
       (cyc.status !== 'Active' ? '<div class="cycle-banner" role="note">' + icon('info') + '<span>You are viewing <strong>' + esc(cyc.name) + '</strong>, which is ' + esc(cyc.status.toLowerCase()) + (cyc.status === 'Closed' ? ' – goals are read-only.' : ' – plan goals here before the cycle starts.') + '</span></div>' : '') +
-      '<div class="app-body"><nav class="navrail" aria-label="Main navigation"><ul>' + nav + '</ul>' +
-      '<div class="nav-who"><span class="nav-who-label">Signed in as</span><strong>' + esc(me.displayName) + '</strong><span>' + esc(O.ROLE_LABELS[role]) + '</span></div></nav>' +
-      '<main id="main" class="main" tabindex="-1"></main></div>' +
-      '<footer class="footer"><span>Demo by Ducont – sample data only</span><span>Data as of ' + O.fmtDate(O.asOf.toISOString()) + ' · Fictitious names and figures · <button type="button" class="linklike" id="reset-demo">Reset demo data</button></span></footer>' +
+      '<main id="main" class="main" tabindex="-1"></main>' +
+      '<footer class="footer"><span>Demo by Ducont – sample data only</span><span>Data as of ' + O.fmtDate(O.asOf.toISOString()) + ' · Fictitious names and figures · <button type="button" class="linklike" data-demo-open>Demo settings</button></span></footer>' +
+      '</div></div>' +
+      '<nav class="tabbar" aria-label="Quick navigation">' + tabKeys.map(function (k) { return navLink(k, navKey, counts, true); }).join('') +
+      '<button type="button" class="nav-link' + (navKey && tabKeys.indexOf(navKey) < 0 ? ' active' : '') + '" id="more-open" aria-haspopup="dialog">' + icon('more') + '<span class="nav-label">More</span></button></nav>' +
       '<div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>';
 
-    document.getElementById('role-select').addEventListener('change', function (e) {
-      O.setPref('role', e.target.value);
-      var url = new URL(window.location.href);
-      url.searchParams.delete('as');
-      if (navKey && !O.can.nav(navKey, e.target.value)) window.location.href = 'index.html';
-      else window.location.href = url.toString();
-    });
     document.getElementById('period-select').addEventListener('change', function (e) {
       var parts = e.target.value.split('|');
       O.setPref('cycleId', parts[0]);
       O.setPref('period', parts[1]);
       window.location.reload();
     });
-    document.getElementById('reset-demo').addEventListener('click', confirmReset);
+    document.addEventListener('click', function (e) {
+      if (e.target.closest && e.target.closest('[data-demo-open]')) { e.preventDefault(); openDemo(navKey); }
+    });
+    document.getElementById('more-open').addEventListener('click', function () { openMore(navKey); });
+    initSearch();
+    initBell();
     initTooltip();
     initTableToggles();
     initAi();
@@ -419,23 +461,198 @@
     var main = document.getElementById('main');
     if (navKey && !O.can.nav(navKey)) {
       main.innerHTML = pageHeader({ title: title }) + '<div class="msg msg-warning" role="status"><strong>Not available for your role.</strong> The ' + esc(O.ROLE_LABELS[role]) +
-        ' role cannot open this screen. Switch role with “View as” at the top, or go back to <a href="index.html">Home</a>.</div>';
+        ' role cannot open this screen. Switch persona in <button type="button" class="linklike" data-demo-open>Demo settings</button>, or go back to <a href="index.html">Home</a>.</div>';
       return null;
     }
     return main;
   }
 
-  function refreshNav() {
-    var counts = { notifications: O.unreadCount(), approvals: O.pendingForMe().length };
-    Object.keys(counts).forEach(function (key) {
-      var link = document.querySelector('[data-nav="' + key + '"]');
-      if (!link) return;
-      var badge = link.querySelector('.nav-badge');
-      var lab = link.getAttribute('title');
-      badge.textContent = counts[key];
-      badge.hidden = !counts[key];
-      if (counts[key]) link.setAttribute('aria-label', lab + ', ' + counts[key] + ' new'); else link.removeAttribute('aria-label');
+  /** Demo settings: persona ("View as"), text direction and data reset. Not part of the real product. */
+  function openDemo(navKey) {
+    var role = O.prefs.role, rtl = document.documentElement.dir === 'rtl';
+    var dlg = document.createElement('dialog');
+    dlg.className = 'dialog dialog-wide demo-dialog';
+    dlg.setAttribute('aria-labelledby', 'demo-title');
+    dlg.innerHTML = '<div class="dialog-inner">' +
+      '<div class="dialog-head"><h2 id="demo-title">' + icon('flask') + 'Demo settings</h2><button type="button" class="icon-btn" data-close aria-label="Close">' + icon('close') + '</button></div>' +
+      '<p class="msg msg-warning small">This demo uses fictitious names and figures and is not an official DEWA system. Your changes are kept only in this browser.</p>' +
+      '<section class="demo-section" aria-labelledby="demo-as"><h3 id="demo-as">View as</h3><p class="small muted">Each persona sees the menus, goals and actions of their role.</p><div class="persona-grid">' + O.ROLES.map(function (r) {
+        var u = O.user(O.PERSONAS[r]);
+        return '<button type="button" class="persona" data-persona="' + r + '" aria-pressed="' + (r === role) + '">' + avatar(u.id, 36) +
+          '<span class="persona-text"><strong>' + esc(O.ROLE_LABELS[r]) + '</strong><span>' + esc(u.displayName + ' · ' + u.jobTitle) + '</span></span></button>';
+      }).join('') + '</div></section>' +
+      '<div class="demo-row"><div><h3 id="demo-dir">Text direction</h3><p class="small muted">Preview the right-to-left layout used for Arabic.</p></div>' +
+      '<div class="segmented" role="group" aria-labelledby="demo-dir"><button type="button" class="seg" data-dir="ltr" aria-pressed="' + !rtl + '">Left to right</button><button type="button" class="seg" data-dir="rtl" aria-pressed="' + rtl + '">Right to left</button></div></div>' +
+      '<div class="demo-row"><div><h3>Demo data</h3><p class="small muted">Undo every change made in this browser.</p></div><button type="button" class="btn" id="reset-demo">' + icon('reset') + '<span>Reset demo data</span></button></div>' +
+      '</div>';
+    document.body.appendChild(dlg);
+    dlg.addEventListener('close', function () { dlg.remove(); });
+    dlg.querySelector('[data-close]').addEventListener('click', function () { dlg.close(); });
+    dlg.querySelectorAll('[data-persona]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var r = b.getAttribute('data-persona');
+        if (r === role) { dlg.close(); return; }
+        O.setPref('role', r);
+        var url = new URL(window.location.href);
+        url.searchParams.delete('as');
+        window.location.href = navKey && !O.can.nav(navKey, r) ? 'index.html' : url.toString();
+      });
     });
+    dlg.querySelectorAll('[data-dir]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        try { sessionStorage.setItem('okrDemo.dir', b.getAttribute('data-dir')); } catch (e) { /* ignore */ }
+        var url = new URL(window.location.href);
+        url.searchParams.delete('dir');
+        window.location.href = url.toString();
+      });
+    });
+    dlg.querySelector('#reset-demo').addEventListener('click', function () { dlg.close(); confirmReset(); });
+    dlg.showModal();
+    var checked = dlg.querySelector('[data-persona][aria-pressed="true"]');
+    if (checked) checked.focus();
+  }
+
+  /** Mobile "More" sheet: the full grouped navigation. */
+  function openMore(navKey) {
+    var dlg = document.createElement('dialog');
+    dlg.className = 'dialog sheet';
+    dlg.setAttribute('aria-label', 'All pages');
+    dlg.innerHTML = '<div class="dialog-inner"><div class="dialog-head"><h2>All pages</h2><button type="button" class="icon-btn" data-close aria-label="Close">' + icon('close') + '</button></div>' +
+      '<nav class="sheet-nav" aria-label="All pages">' + navGroupsHtml(navKey, navCounts(), 'sheet') +
+      (O.can.nav('notifications') ? '<div class="nav-group"><ul><li>' + navLink('notifications', navKey, navCounts()) + '</li></ul></div>' : '') + '</nav>' +
+      '<button type="button" class="btn" data-demo-open>' + icon('flask') + '<span>Demo settings</span></button></div>';
+    document.body.appendChild(dlg);
+    dlg.addEventListener('close', function () { dlg.remove(); });
+    dlg.querySelector('[data-close]').addEventListener('click', function () { dlg.close(); });
+    dlg.querySelector('[data-demo-open]').addEventListener('click', function () { dlg.close(); });
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
+    dlg.showModal();
+  }
+
+  /** Top-bar search: live results for goals and pages; Ctrl+K (⌘K) or "/" focuses it. */
+  function initSearch() {
+    var input = document.getElementById('global-search');
+    var box = document.getElementById('search-results');
+    if (!input || !box) return;
+    var active = -1, seq = 0;
+    function options() { return box.querySelectorAll('[role="option"]'); }
+    function mark(text, q) {
+      var i = text.toLowerCase().indexOf(q);
+      return i < 0 ? esc(text) : esc(text.slice(0, i)) + '<mark>' + esc(text.slice(i, i + q.length)) + '</mark>' + esc(text.slice(i + q.length));
+    }
+    function option(href, html) { return '<div role="option" class="sr-opt" id="sr-' + (seq++) + '" data-href="' + esc(href) + '" aria-selected="false">' + html + '</div>'; }
+    function render() {
+      var q = input.value.trim().toLowerCase();
+      if (!q) { close(); return; }
+      seq = 0;
+      var goals = O.cycleOkrs().filter(function (o) { return o.title.toLowerCase().indexOf(q) >= 0 || o.code.toLowerCase().indexOf(q) >= 0; });
+      goals.sort(function (a, b) { return (b.code.toLowerCase().indexOf(q) === 0 ? 1 : 0) - (a.code.toLowerCase().indexOf(q) === 0 ? 1 : 0); });
+      var pages = Object.keys(NAV).filter(function (k) { return O.can.nav(k) && NAV[k].label.toLowerCase().indexOf(q) >= 0; }).slice(0, 3);
+      var html = '';
+      if (goals.length) {
+        html += '<div role="group" aria-labelledby="sr-h-goals"><div class="sr-head" id="sr-h-goals">Goals <span>' + goals.length + '</span></div>' + goals.slice(0, 6).map(function (o) {
+          var st = O.STATUS[o.status] || O.STATUS.NotStarted;
+          return option('okr.html?id=' + encodeURIComponent(o.id), '<span class="sr-glyph status-' + esc(o.status) + '" title="' + esc(st.label) + '"><span aria-hidden="true">' + st.glyph + '</span><span class="sr-only">' + esc(st.label) + ', </span></span>' +
+            '<span class="sr-code">' + mark(o.code, q) + '</span><span class="sr-title">' + mark(o.title, q) + '</span><span class="sr-level">' + esc(O.LEVEL_LABELS[o.level] || o.level) + '</span>');
+        }).join('') + '</div>';
+      }
+      if (pages.length) {
+        html += '<div role="group" aria-labelledby="sr-h-pages"><div class="sr-head" id="sr-h-pages">Pages</div>' + pages.map(function (k) {
+          return option(NAV[k].href, icon(k) + '<span class="sr-title">' + mark(NAV[k].label, q) + '</span>');
+        }).join('') + '</div>';
+      }
+      if (!goals.length && !pages.length) html += '<p class="sr-empty">No goals or pages match “' + esc(input.value.trim()) + '” in this cycle.</p>';
+      html += '<div role="group" aria-label="More"><div class="sr-sep"></div>' + option('explorer.html?scope=all&q=' + encodeURIComponent(input.value.trim()), icon('search') + '<span class="sr-title">See all results in Goals &amp; OKRs</span><kbd class="kbd" aria-hidden="true">Enter</kbd>') + '</div>';
+      box.innerHTML = html;
+      box.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+      setActive(-1);
+    }
+    function setActive(i) {
+      var list = options();
+      active = i;
+      list.forEach(function (el, j) { el.setAttribute('aria-selected', j === i ? 'true' : 'false'); });
+      if (i >= 0 && list[i]) { input.setAttribute('aria-activedescendant', list[i].id); list[i].scrollIntoView({ block: 'nearest' }); } else input.removeAttribute('aria-activedescendant');
+    }
+    function close() { box.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); active = -1; }
+    input.addEventListener('input', render);
+    input.addEventListener('focus', function () { if (input.value.trim()) render(); });
+    input.addEventListener('blur', function () { setTimeout(close, 120); });
+    input.addEventListener('keydown', function (e) {
+      var list = options();
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (box.hidden) { render(); list = options(); }
+        if (!list.length) return;
+        e.preventDefault();
+        var n = e.key === 'ArrowDown' ? active + 1 : active - 1;
+        setActive(n < 0 ? list.length - 1 : n >= list.length ? 0 : n);
+      } else if (e.key === 'Enter' && !box.hidden && active >= 0 && list[active]) {
+        e.preventDefault();
+        window.location.href = list[active].getAttribute('data-href');
+      } else if (e.key === 'Escape') {
+        if (!box.hidden) { e.preventDefault(); close(); } else if (input.value) { e.preventDefault(); input.value = ''; }
+      }
+    });
+    box.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    box.addEventListener('click', function (e) {
+      var opt = e.target.closest('[role="option"]');
+      if (opt) window.location.href = opt.getAttribute('data-href');
+    });
+    document.addEventListener('keydown', function (e) {
+      var typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
+      if ((e.key === 'k' || e.key === 'K') && (e.ctrlKey || e.metaKey) && !e.altKey) { e.preventDefault(); input.focus(); input.select(); }
+      else if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector('dialog[open]')) { e.preventDefault(); input.focus(); }
+    });
+  }
+
+  /** Top-bar bell: the latest notifications in a popover. */
+  function notifHref(n) {
+    if (n.type === 'Meeting') return 'meetings.html';
+    if (n.type === 'Reminder') return 'checkin.html';
+    if (n.okrId && O.okr(n.okrId)) return 'okr.html?id=' + encodeURIComponent(n.okrId);
+    return 'notifications.html';
+  }
+  function initBell() {
+    var btn = document.getElementById('bell'), panel = document.getElementById('bell-panel');
+    if (!btn || !panel) return;
+    function render() {
+      var list = O.myNotifications().slice(0, 6), unread = O.unreadCount();
+      panel.innerHTML = '<div class="pop-head"><h2>Notifications</h2>' + (unread ? '<button type="button" class="linklike small" data-bell-allread>Mark all as read</button>' : '') + '</div>' +
+        (list.length ? '<ul class="pop-list">' + list.map(function (n) {
+          return '<li><a href="' + notifHref(n) + '" class="pop-item' + (n.read ? '' : ' unread') + '" data-bell-open="' + esc(n.id) + '"><span class="pop-dot" aria-hidden="true"></span>' +
+            '<span class="pop-text"><span class="pop-title">' + (n.read ? '' : '<span class="sr-only">Unread: </span>') + esc(n.title) + '</span><span class="pop-meta">' + esc(O.fmtRelative(n.createdOn)) + '</span></span></a></li>';
+        }).join('') + '</ul>' : '<p class="pop-empty">You are all caught up.</p>') +
+        '<div class="pop-foot"><a href="notifications.html">See all notifications</a><a href="notifications.html?tab=prefs">Reminder settings</a></div>';
+    }
+    function open() { render(); panel.hidden = false; btn.setAttribute('aria-expanded', 'true'); var f = panel.querySelector('a, button'); if (f) f.focus(); }
+    function close(focus) { panel.hidden = true; btn.setAttribute('aria-expanded', 'false'); if (focus) btn.focus(); }
+    btn.addEventListener('click', function () { if (panel.hidden) open(); else close(); });
+    panel.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.preventDefault(); close(true); } });
+    document.addEventListener('click', function (e) { if (!panel.hidden && !e.target.closest('.pop-wrap')) close(); });
+    panel.addEventListener('click', function (e) {
+      if (e.target.closest('[data-bell-allread]')) { O.markAllRead(); refreshNav(); render(); var f = panel.querySelector('a'); if (f) f.focus(); return; }
+      var item = e.target.closest('[data-bell-open]');
+      if (item) O.markRead(item.getAttribute('data-bell-open'));
+    });
+  }
+
+  function refreshNav() {
+    var counts = navCounts();
+    ['approvals', 'meetings'].forEach(function (key) {
+      document.querySelectorAll('[data-nav="' + key + '"]').forEach(function (link) {
+        var badge = link.querySelector('.nav-badge'), lab = link.getAttribute('data-label');
+        badge.textContent = counts[key];
+        badge.hidden = !counts[key];
+        if (counts[key]) link.setAttribute('aria-label', lab + ', ' + counts[key] + ' new'); else link.removeAttribute('aria-label');
+      });
+    });
+    var bell = document.getElementById('bell');
+    if (bell) {
+      var c = bell.querySelector('.bell-count');
+      c.textContent = counts.notifications;
+      c.hidden = !counts.notifications;
+      bell.setAttribute('aria-label', bellLabel(counts.notifications));
+    }
   }
   function confirmReset() {
     dialog({
@@ -600,6 +817,6 @@
     progress: progress, avatar: avatar, person: person, flagChips: flagChips, okrLink: okrLink, kpi: kpi, breadcrumb: breadcrumb,
     pageHeader: pageHeader, empty: empty, selectOptions: selectOptions, tabButton: tabButton, tabPanel: tabPanel,
     chartCard: chartCard, simpleTable: simpleTable, statusDonut: statusDonut, statusTable: statusTable, hbars: hbars, vbars: vbars, progressLine: progressLine,
-    insightsHtml: insightsHtml, toast: toast, flash: flash, dialog: dialog, tabs: tabs, shell: shell, setAiContext: setAiContext, openAi: openAi, refreshNav: refreshNav,
+    insightsHtml: insightsHtml, toast: toast, flash: flash, dialog: dialog, tabs: tabs, shell: shell, setAiContext: setAiContext, openAi: openAi, refreshNav: refreshNav, openDemo: openDemo, confirmReset: confirmReset,
   };
 })();

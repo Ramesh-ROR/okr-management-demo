@@ -405,7 +405,7 @@
         '<p style="margin:0">All people, projects and figures are fictitious. Changes you make are kept in this browser only, so you can move between pages and come back later.</p>' +
         '<dl class="facts"><dt>Goals</dt><dd>' + O.db.okrs.length + '</dd><dt>Check-ins</dt><dd>' + O.db.checkins.length + '</dd><dt>Tasks</dt><dd>' + O.db.tasks.length + '</dd><dt>1:1 meetings</dt><dd>' + O.db.meetings.length + '</dd><dt>Approval requests</dt><dd>' + O.db.approvals.length + '</dd><dt>Audit events</dt><dd>' + O.db.audit.length + '</dd><dt>People</dt><dd>' + O.people().length + '</dd></dl>' +
         '<div><button type="button" class="btn btn-danger" id="reset2">' + U.icon('reset') + '<span>Reset demo data</span></button></div></div>';
-      $('reset2').addEventListener('click', function () { $('reset-demo').click(); });
+      $('reset2').addEventListener('click', U.confirmReset);
     }
 
     renderLevels(); renderProgress(); renderLabels(); renderTemplates(); renderCycles(); renderReminders(); renderPermissions(); renderNotifications(); renderConnections(); renderRoles(); renderAudit(); renderAi(); renderApi(); renderDemo();
