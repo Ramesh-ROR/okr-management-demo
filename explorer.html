@@ -42,32 +42,40 @@
 
     var ownerOpts = O.people().filter(function (u) { return all.some(function (o) { return o.ownerId === u.id; }); }).map(function (u) { return { value: u.id, label: u.displayName }; });
     var canExport = O.can.exportData();
+    var FLAG_OPTS = [
+      { value: 'attention', label: 'Needs attention (any)' }, { value: 'overdue', label: 'Overdue' }, { value: 'stale', label: 'No recent check-in' },
+      { value: 'due', label: 'Due soon' }, { value: 'approval', label: 'Pending approval / draft' }, { value: 'synced', label: 'Updated automatically' }, { value: 'private', label: 'Private / department only' }];
+    var MORE_KEYS = ['owner', 'label', 'flag', 'min', 'max'];
 
     main.innerHTML = U.pageHeader({
       title: 'Goals & OKRs',
-      subtitle: 'Company goals cascade to objectives, key results, initiatives and actions; individual goals align to them. ' + esc(O.periodLabel()) + '.',
-      actions: '<button type="button" class="btn" id="export-xlsx"' + (canExport ? '' : ' disabled title="Your role cannot export – see Administration › Permissions"') + '>' + U.icon('download') + '<span>Export to Excel</span></button>' +
-        '<button type="button" class="btn btn-subtle" id="export-csv"' + (canExport ? '' : ' disabled') + '>CSV</button>' +
+      subtitle: esc(O.periodLabel()) + ' · every goal in the cascade, from company goals down to action items.',
+      actions: U.menu({
+          label: 'Export', icon: 'download', disabled: !canExport, title: canExport ? 'Export the goals shown' : 'Your role cannot export – see Administration › Permissions',
+          items: [{ label: 'Excel workbook (.xlsx)', icon: 'table', id: 'export-xlsx' }, { label: 'CSV file', icon: 'download', id: 'export-csv' }],
+        }) +
         (O.can.create() ? '<a class="btn" href="import.html">' + U.icon('upload') + '<span>Import</span></a><a class="btn btn-primary" href="okr-edit.html">' + U.icon('plus') + '<span>New goal</span></a>' : ''),
     }) +
+    U.hierarchy() +
     '<div class="tablist scope-tabs" role="tablist" aria-label="Whose goals">' +
       '<button type="button" role="tab" data-scope="mine">My goals<span class="tab-count">' + O.myGoals(all).length + '</span></button>' +
       (hasTeam ? '<button type="button" role="tab" data-scope="team">My team<span class="tab-count">' + O.teamGoals(all).length + '</span></button>' : '') +
       '<button type="button" role="tab" data-scope="all">All goals<span class="tab-count">' + all.length + '</span></button></div>' +
-    '<form class="filters" id="filters" role="search" aria-label="Filter goals">' +
-      '<label class="field field-grow"><span class="field-label">Search</span><input type="search" id="f-q" value="' + esc(f.q) + '" placeholder="Title or code"></label>' +
-      '<label class="field"><span class="field-label">Goal type</span><select id="f-level">' + U.selectOptions(O.ALL_LEVELS.map(function (l) { return { value: l, label: O.LEVEL_LABELS[l] }; }), f.level, 'All types') + '</select></label>' +
-      '<label class="field"><span class="field-label">Department</span><select id="f-dept">' + U.selectOptions(O.db.departments.map(function (d) { return { value: d.id, label: d.name }; }), f.dept, 'All departments') + '</select></label>' +
-      '<label class="field"><span class="field-label">Status</span><select id="f-status">' + U.selectOptions(O.STATUSES.map(function (s) { return { value: s, label: O.STATUS[s].label }; }), f.status, 'All statuses') + '</select></label>' +
+    '<form class="filters filter-bar" id="filters" role="search" aria-label="Filter goals">' +
+      '<label class="field field-grow filter-search"><span class="sr-only">Search goals</span>' + U.icon('search') + '<input type="search" id="f-q" value="' + esc(f.q) + '" placeholder="Filter by title or code"></label>' +
+      '<label class="field"><span class="sr-only">Goal type</span><select id="f-level">' + U.selectOptions(O.ALL_LEVELS.map(function (l) { return { value: l, label: O.LEVEL_LABELS[l] }; }), f.level, 'All types') + '</select></label>' +
+      '<label class="field"><span class="sr-only">Status</span><select id="f-status">' + U.selectOptions(O.STATUSES.map(function (s) { return { value: s, label: O.STATUS[s].label }; }), f.status, 'All statuses') + '</select></label>' +
+      '<label class="field"><span class="sr-only">Department</span><select id="f-dept">' + U.selectOptions(O.db.departments.map(function (d) { return { value: d.id, label: d.name }; }), f.dept, 'All departments') + '</select></label>' +
+      '<button type="button" class="btn more-filters-btn" id="more-filters-btn" aria-expanded="false" aria-controls="more-filters">' + U.icon('filter') + '<span>More filters</span><span class="tab-count" id="more-count" hidden></span></button>' +
+      '<div class="filters-more" id="more-filters" hidden>' +
       '<label class="field"><span class="field-label">Owner</span><select id="f-owner">' + U.selectOptions(ownerOpts, f.owner, 'Anyone') + '</select></label>' +
       '<label class="field"><span class="field-label">Label</span><select id="f-label">' + U.selectOptions((O.db.config.labels || []).map(function (l) { return { value: l.id, label: l.name }; }), f.label, 'Any label') + '</select></label>' +
-      '<label class="field"><span class="field-label">Flag</span><select id="f-flag">' + U.selectOptions([
-        { value: 'attention', label: 'Needs attention (any)' }, { value: 'overdue', label: 'Overdue' }, { value: 'stale', label: 'No recent check-in' },
-        { value: 'due', label: 'Due soon' }, { value: 'approval', label: 'Pending approval / draft' }, { value: 'synced', label: 'Updated automatically' }, { value: 'private', label: 'Private / department only' }], f.flag, 'No flag filter') + '</select></label>' +
+      '<label class="field"><span class="field-label">Needs attention</span><select id="f-flag">' + U.selectOptions(FLAG_OPTS, f.flag, 'No flag filter') + '</select></label>' +
       '<fieldset class="field range-field"><legend class="field-label">Progress %</legend><div class="row nowrap"><label class="sr-only" for="f-min">Minimum progress</label><input type="number" id="f-min" min="0" max="100" placeholder="Min" value="' + esc(f.min) + '">' +
-      '<span aria-hidden="true">–</span><label class="sr-only" for="f-max">Maximum progress</label><input type="number" id="f-max" min="0" max="100" placeholder="Max" value="' + esc(f.max) + '"></div></fieldset>' +
-      '<button type="button" class="btn btn-subtle" id="clear">Clear filters</button></form>' +
-    '<div class="row" style="justify-content:space-between;margin-block-end:8px"><div class="segmented" role="group" aria-label="View">' +
+      '<span aria-hidden="true">–</span><label class="sr-only" for="f-max">Maximum progress</label><input type="number" id="f-max" min="0" max="100" placeholder="Max" value="' + esc(f.max) + '"></div></fieldset></div>' +
+      '</form>' +
+    '<div class="filter-chips" id="chips" aria-live="polite"></div>' +
+    '<div class="row view-bar"><div class="segmented" role="group" aria-label="View">' +
       ['tree', 'list', 'people', 'feed'].map(function (v) { return '<button type="button" class="seg" data-view="' + v + '" aria-pressed="' + (f.view === v) + '">' + { tree: 'Tree', list: 'List', people: 'People', feed: 'Feed' }[v] + '</button>'; }).join('') +
       '</div><p class="muted" id="count" aria-live="polite" style="margin:0"></p>' +
       '<div class="row" id="tree-tools"><button type="button" class="btn btn-sm btn-subtle" id="expand-all">Expand all</button><button type="button" class="btn btn-sm btn-subtle" id="collapse-all">Collapse all</button></div></div>' +
@@ -107,16 +115,38 @@
     function rowHtml(o, depth, opts) {
       var hasKids = (kids[o.id] || []).length > 0;
       var toggle = opts.tree ? (hasKids ? '<button type="button" class="tree-toggle" data-toggle="' + esc(o.id) + '" aria-expanded="' + (opts.open ? 'true' : 'false') + '" aria-label="' + (opts.open ? 'Collapse ' : 'Expand ') + esc(o.code) + '">' + U.icon('chevron') + '</button>' : '<span class="tree-spacer"></span>') : '';
-      var d = O.dept(o.departmentId);
+      var d = O.dept(o.departmentId), owner = O.user(o.ownerId);
+      var co = (o.coOwnerIds || []).map(function (c) { return (O.user(c) || {}).displayName; }).filter(Boolean);
+      var ownerTip = (owner ? owner.displayName : 'Unassigned') + (co.length ? ' · co-owners: ' + co.join(', ') : '');
+      var lock = o.visibility && o.visibility !== 'Public' ? '<span class="row-icon" data-tip="' + (o.visibility === 'Private' ? 'Private' : 'Department only') + '">' + U.icon('lock') + '<span class="sr-only">' + (o.visibility === 'Private' ? 'Private' : 'Department only') + '</span></span>' : '';
+      var conn = o.dataSource && O.connection(o.dataSource.connectionId);
+      var sync = conn ? '<span class="row-icon row-sync" data-tip="' + esc('Updated automatically from ' + O.CONNECTION_TYPES[conn.type] + ' (' + conn.name + ')') + '">' + U.icon('sync') + '<span class="sr-only">Updated automatically from ' + esc(O.CONNECTION_TYPES[conn.type]) + '</span></span>' : '';
       return '<tr class="lvl-row-' + o.level + (opts.dimmed ? ' dimmed' : '') + '">' +
-        '<td class="cell-title"><div class="tree-cell" style="padding-inline-start:' + (depth * 22) + 'px">' + toggle + U.levelChip(o.level) + ' <span>' + U.okrLink(o) + ' ' + U.visibilityChip(o) + '<span class="row-labels">' + U.labelChips(o) + '</span></span></div></td>' +
-        '<td class="nowrap small">' + U.avatar(o.ownerId, 24) + ' ' + esc((O.user(o.ownerId) || {}).displayName || '–') + ((o.coOwnerIds || []).length ? ' <span class="muted" title="Co-owners: ' + esc(o.coOwnerIds.map(function (c) { return (O.user(c) || {}).displayName; }).join(', ')) + '">+' + o.coOwnerIds.length + '</span>' : '') + '</td>' +
-        '<td class="small" title="' + esc(d ? d.name : '') + '">' + esc(d ? d.code : '–') + '</td>' +
-        '<td style="min-inline-size:150px">' + U.progress(o.progress, o.status, o.code) + '</td><td>' + U.statusBadge(o.status) + '</td>' +
-        '<td class="num">' + weightCell(o) + '</td><td class="nowrap small">' + O.fmtDate(o.dueDate) + '</td><td>' + U.flagChips(o) + ' ' + U.sourceChip(o) + '</td></tr>';
+        '<td class="cell-title"><div class="tree-cell" style="padding-inline-start:' + (depth * 20) + 'px">' + toggle + U.levelChip(o.level) + '<span class="tree-title">' + U.okrLink(o) + lock +
+        (opts.tree ? '' : '<span class="row-labels">' + U.labelChips(o) + '</span>') + '</span></div></td>' +
+        '<td class="cell-owner"><span class="owner-stack" data-tip="' + esc(ownerTip) + '">' + U.avatar(o.ownerId, 26) + (co.length ? '<span class="owner-more">+' + co.length + '</span>' : '') + '<span class="sr-only">' + esc(ownerTip) + '</span></span></td>' +
+        '<td class="small muted" data-tip="' + esc(d ? d.name : '') + '">' + esc(d ? d.code : '–') + '</td>' +
+        '<td class="cell-progress">' + U.progress(o.progress, o.status, o.code) + '</td><td>' + U.statusBadge(o.status) + '</td>' +
+        '<td class="num">' + weightCell(o) + '</td><td class="nowrap small">' + (String(o.dueDate || '').slice(0, 4) === String(O.asOf.getFullYear()) ? O.fmtShort(o.dueDate) : O.fmtDate(o.dueDate)) + '</td><td class="cell-flags">' + sync + U.flagChips(o) + '</td></tr>';
     }
     function table(rows, labelText) {
-      return '<div class="card" style="padding:0"><div class="table-wrap"><table class="data" aria-label="' + labelText + '"><thead><tr><th scope="col">Goal</th><th scope="col">Owner</th><th scope="col">Dept</th><th scope="col">Progress</th><th scope="col">Status</th><th scope="col" class="num">Weight</th><th scope="col">Due</th><th scope="col">Flags</th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div></div>';
+      return '<div class="card" style="padding:0"><div class="table-wrap"><table class="data goal-table" aria-label="' + labelText + '"><thead><tr><th scope="col">Goal</th><th scope="col">Owner</th><th scope="col">Dept</th><th scope="col">Progress</th><th scope="col">Status</th><th scope="col" class="num">Weight ' + U.help('weight') + '</th><th scope="col">Due</th><th scope="col">Flags</th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div></div>';
+    }
+    function chipsHtml() {
+      var opt = function (list, v) { var m = list.filter(function (x) { return x.value === v; })[0]; return m ? m.label : v; };
+      var chips = [];
+      if (f.q) chips.push(['q', 'Text', '“' + f.q + '”']);
+      if (f.level) chips.push(['level', 'Type', O.LEVEL_LABELS[f.level]]);
+      if (f.status) chips.push(['status', 'Status', O.STATUS[f.status].label]);
+      if (f.dept) chips.push(['dept', 'Department', (O.dept(f.dept) || {}).name]);
+      if (f.owner) chips.push(['owner', 'Owner', (O.user(f.owner) || {}).displayName]);
+      if (f.label) chips.push(['label', 'Label', (O.label(f.label) || {}).name]);
+      if (f.flag) chips.push(['flag', 'Flag', opt(FLAG_OPTS, f.flag)]);
+      if (f.min !== '' || f.max !== '') chips.push(['range', 'Progress', (f.min || 0) + '–' + (f.max || 100) + '%']);
+      if (!chips.length) return '';
+      return chips.map(function (c) {
+        return '<button type="button" class="fchip" data-clear="' + c[0] + '" aria-label="' + esc('Remove filter ' + c[1] + ': ' + c[2]) + '"><span class="fchip-key">' + esc(c[1]) + '</span>' + esc(c[2]) + U.icon('close') + '</button>';
+      }).join('') + (chips.length > 1 ? '<button type="button" class="linklike small" id="clear">Clear all</button>' : '');
     }
 
     function renderTree(hits) {
@@ -165,13 +195,19 @@
       else if (f.view === 'list') html = hits.length ? table(hits.map(function (o) { return rowHtml(o, 0, { tree: false }); }), 'Goal list') : '';
       else if (f.view === 'people') html = hits.length ? renderPeople(hits) : '';
       else html = renderFeed(hits);
-      $('results').innerHTML = html || U.empty('No goals match. <button type="button" class="linklike" id="clear2">Clear filters</button>' + (f.scope === 'mine' && O.can.create('Personal') ? ' or <a href="okr-edit.html?level=Personal">create an individual goal</a>' : '') + '.');
+      $('results').innerHTML = html || U.empty('No goals match these filters.<span><button type="button" class="linklike" id="clear2">Clear filters</button>' + (f.scope === 'mine' && O.can.create('Personal') ? ' or <a href="okr-edit.html?level=Personal">create an individual goal</a>' : '') + '</span>');
       $('count').textContent = (filtersActive() ? 'Showing ' + hits.length + ' of ' + all.length + ' goals' : all.length + ' goals') + (f.view === 'tree' && filtersActive() ? ' (parents shown for context)' : '');
       $('tree-tools').hidden = f.view !== 'tree' || filtersActive();
       document.querySelectorAll('[data-scope]').forEach(function (t) { t.setAttribute('aria-selected', t.getAttribute('data-scope') === f.scope ? 'true' : 'false'); });
       document.querySelectorAll('[data-view]').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-view') === f.view ? 'true' : 'false'); });
       var c2 = $('clear2');
       if (c2) c2.addEventListener('click', clear);
+      $('chips').innerHTML = chipsHtml();
+      var c1 = $('clear');
+      if (c1) c1.addEventListener('click', clear);
+      var moreN = MORE_KEYS.filter(function (k) { return f[k] !== ''; }).length - (f.min !== '' && f.max !== '' ? 1 : 0);
+      $('more-count').textContent = moreN;
+      $('more-count').hidden = !moreN;
       var url = new URL(window.location.href);
       Object.keys(f).forEach(function (k) { if (f[k] && !(k === 'view' && f[k] === 'tree')) url.searchParams.set(k, f[k]); else url.searchParams.delete(k); });
       url.searchParams.delete('as');
@@ -188,7 +224,30 @@
       $(id).addEventListener(/f-q|f-min|f-max/.test(id) ? 'input' : 'change', function (e) { f[ids[id]] = e.target.value; render(); });
     });
     $('filters').addEventListener('submit', function (e) { e.preventDefault(); });
-    $('clear').addEventListener('click', clear);
+    $('chips').addEventListener('click', function (e) {
+      var c = e.target.closest('[data-clear]');
+      if (!c) return;
+      var k = c.getAttribute('data-clear');
+      (k === 'range' ? ['min', 'max'] : [k]).forEach(function (key) {
+        f[key] = '';
+        var id = Object.keys(ids).filter(function (x) { return ids[x] === key; })[0];
+        $(id).value = '';
+      });
+      if (k === 'q') { var g = $('global-search'); if (g) g.value = ''; }
+      render();
+      var next = document.querySelector('#chips [data-clear]') || $('f-q');
+      next.focus();
+    });
+    function setMore(open) {
+      $('more-filters').hidden = !open;
+      $('more-filters-btn').setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    $('more-filters-btn').addEventListener('click', function () {
+      var open = $('more-filters').hidden;
+      setMore(open);
+      if (open) $('f-owner').focus();
+    });
+    setMore(MORE_KEYS.some(function (k) { return f[k] !== ''; }));
     document.querySelectorAll('[data-scope]').forEach(function (t) { t.addEventListener('click', function () { f.scope = t.getAttribute('data-scope'); render(); }); });
     document.querySelectorAll('[data-view]').forEach(function (b) { b.addEventListener('click', function () { f.view = b.getAttribute('data-view'); render(); }); });
     $('results').addEventListener('click', function (e) {

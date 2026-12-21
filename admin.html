@@ -27,8 +27,14 @@
     var audit = { action: '', actor: '', q: '' };
     var TABS = [['levels', 'Goal types'], ['progress', 'Progress & status'], ['labels', 'Labels'], ['templates', 'Templates'], ['cycles', 'Cycles'], ['reminders', 'Reminders'], ['permissions', 'Permissions'], ['notifications', 'Notifications'], ['connections', 'Data connections'], ['roles', 'Roles'], ['audit', 'Audit log'], ['ai', 'AI Assist'], ['api', 'API access'], ['demo', 'Demo data']];
 
+    // Settings are grouped in a side menu instead of 14 tabs in a row.
+    var TAB_LABEL = {};
+    TABS.forEach(function (t) { TAB_LABEL[t[0]] = t[1]; });
+    var GROUPS = [['Goals', ['cycles', 'levels', 'progress', 'labels', 'templates']], ['People & access', ['roles', 'permissions']], ['Notifications', ['reminders', 'notifications']], ['Integrations', ['connections', 'ai', 'api']], ['Records', ['audit', 'demo']]];
     main.innerHTML = U.pageHeader({ title: 'Administration', subtitle: 'Configure how goals work across the division. Every change is written to the audit log.' }) +
-      '<section id="tabs"><div class="tablist" role="tablist" aria-label="Administration areas">' + TABS.map(function (t) { return U.tabButton(t[0], t[1]); }).join('') + '</div>' + TABS.map(function (t) { return U.tabPanel(t[0]); }).join('') + '</section>';
+      '<section id="tabs" class="settings-layout"><div class="tablist settings-nav" role="tablist" aria-label="Administration areas" aria-orientation="vertical">' +
+      GROUPS.map(function (g) { return '<div class="settings-group-label" aria-hidden="true">' + esc(g[0]) + '</div>' + g[1].map(function (k) { return U.tabButton(k, TAB_LABEL[k]); }).join(''); }).join('') +
+      '</div><div class="settings-panels">' + TABS.map(function (t) { return U.tabPanel(t[0]); }).join('') + '</div></section>';
     function saved(msg, detail, reload) { if (reload) { U.flash(msg, 'success', detail); window.location.reload(); } else { U.toast(msg, 'success', detail); renderAudit(); } }
 
     // ---------------------------------------------------------------- goal types (terminology, approvals, required fields)

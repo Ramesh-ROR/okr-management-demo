@@ -31,6 +31,7 @@
     function list() {
       var scope = O.param('scope') || 'mine';
       var showDone = O.param('done') === '1';
+      var quick = O.param('mode') === 'quick';
       var updatable = O.cycleOkrs().filter(O.can.checkIn);
       var scoped = updatable.filter(function (x) {
         if (scope === 'mine') return O.owns(x, me.id);
@@ -45,6 +46,14 @@
       var due = leaves.filter(function (x) { var d = O.daysSince(x.lastCheckInOn); return d === null || d >= cadenceDays; }).length;
       var thisWeek = O.db.checkins.filter(function (c) { return O.daysSince(c.date) < 7 && updatable.some(function (x) { return x.id === c.okrId; }); }).length;
       var hasTeam = O.directReports(me.id).length > 0;
+      // Quick update covers goals with a value someone types in: not roll-ups, task lists or automatic sources.
+      var quickable = scoped.filter(function (x) { return x.measurementType !== 'RolledUp' && x.measurementType !== 'Tasks' && !x.dataSource && !x.closedState; });
+
+      var seg = function (name, items, current) {
+        return '<div class="segmented" role="group" aria-label="' + esc(name) + '">' + items.map(function (it) {
+          return '<button type="button" class="seg" data-' + it[0] + '="' + it[1] + '" aria-pressed="' + (it[1] === current) + '">' + esc(it[2]) + '</button>';
+        }).join('') + '</div>';
+      };
 
       main.innerHTML = U.pageHeader({
         title: 'Check-in',
@@ -57,28 +66,107 @@
         U.kpi('Overdue', updatable.filter(O.isOverdue).length, 'Past due date and not complete', updatable.filter(O.isOverdue).length ? 'bad' : '') +
         U.kpi('Updated automatically', updatable.filter(function (x) { return x.dataSource; }).length, 'From Power BI, Excel, APIs or Planner', 'info') +
         U.kpi('Check-ins this week', thisWeek, 'Across the goals above') + '</div>' +
-      '<form class="filters" aria-label="Filter the list"><fieldset class="field" style="padding:6px 10px"><legend>Show</legend><div class="radio-row">' +
-        '<label><input type="radio" name="scope" value="mine"' + (scope === 'mine' ? ' checked' : '') + '> My goals</label>' +
-        (hasTeam ? '<label><input type="radio" name="scope" value="team"' + (scope === 'team' ? ' checked' : '') + '> My team’s goals</label>' : '') +
-        '<label><input type="radio" name="scope" value="all"' + (scope === 'all' ? ' checked' : '') + '> Everything I can update</label></div></fieldset>' +
-        '<label class="check" style="padding-block-end:8px"><input type="checkbox" id="done"' + (showDone ? ' checked' : '') + '> Include completed</label></form>' +
-      (scoped.length
-        ? '<div class="card" style="padding:0"><div class="table-wrap"><table class="data"><caption class="sr-only">Goals to check in on, most urgent first</caption><thead><tr><th scope="col">Goal</th><th scope="col">Owner</th><th scope="col">Progress</th><th scope="col">Status</th><th scope="col">Last update</th><th scope="col">Due</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead><tbody>' +
+      '<div class="row view-bar ci-bar">' +
+        seg('Whose goals', [['scope', 'mine', 'My goals']].concat(hasTeam ? [['scope', 'team', 'My team']] : []).concat([['scope', 'all', 'Everything I can update']]), scope) +
+        '<label class="check small"><input type="checkbox" id="done"' + (showDone ? ' checked' : '') + '> Include completed</label>' +
+        '<span class="spacer"></span>' + seg('Layout', [['mode', 'list', 'List'], ['mode', 'quick', 'Quick update']], quick ? 'quick' : 'list') + '</div>' +
+      (quick ? quickHtml() : listHtml());
+
+      function listHtml() {
+        if (!scoped.length) return U.empty(scope === 'mine' ? 'You have no open goals in this period.<span>Try “Everything I can update”' + (O.can.create('Personal') ? ', or <a href="okr-edit.html?level=Personal">create an individual goal</a>' : '') + '.</span>' : 'Nothing to update.');
+        return '<div class="card" style="padding:0"><div class="table-wrap"><table class="data"><caption class="sr-only">Goals to check in on, most urgent first</caption><thead><tr><th scope="col">Goal</th><th scope="col">Owner</th><th scope="col">Progress</th><th scope="col">Status</th><th scope="col">Last update</th><th scope="col">Due</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead><tbody>' +
           scoped.map(function (x) {
             var action = x.measurementType === 'Tasks'
               ? '<a class="btn btn-sm" href="okr.html?id=' + encodeURIComponent(x.id) + '&tab=tasks" aria-label="Update tasks of ' + esc(x.code) + '">Update tasks</a>'
               : '<a class="btn btn-sm ' + (x.dataSource ? '' : 'btn-primary') + '" href="checkin.html?id=' + encodeURIComponent(x.id) + '" aria-label="Check in on ' + esc(x.code) + '">' + (x.dataSource ? 'Add note' : 'Check in') + '</a>';
             return '<tr><td class="cell-title">' + U.levelChip(x.level) + ' ' + U.okrLink(x) + '<div>' + U.flagChips(x) + ' ' + U.sourceChip(x) + '</div></td><td class="nowrap small">' + esc((O.user(x.ownerId) || {}).displayName || '–') + '</td>' +
               '<td style="min-inline-size:150px">' + U.progress(x.progress, x.status, x.code) + '</td><td>' + U.statusBadge(x.status) + '</td><td class="nowrap small">' + O.fmtRelative(x.lastCheckInOn) + '</td><td class="nowrap small">' + O.fmtDate(x.dueDate) + '</td><td>' + action + '</td></tr>';
-          }).join('') + '</tbody></table></div></div>'
-        : U.empty(scope === 'mine' ? 'You have no open goals in this period. Choose another option above' + (O.can.create('Personal') ? ', or <a href="okr-edit.html?level=Personal">create an individual goal</a>' : '') + '.' : 'Nothing to update.'));
+          }).join('') + '</tbody></table></div></div>';
+      }
+      function quickHtml() {
+        var skipped = scoped.length - quickable.length;
+        var intro = '<p class="small muted">Change the values you have news on, add a short note for each, and save them together. Rows you leave alone are not touched.' +
+          (skipped ? ' ' + skipped + ' goal' + (skipped > 1 ? 's' : '') + ' that roll up, sync automatically or use tasks ' + (skipped > 1 ? 'are' : 'is') + ' not listed – switch to List for ' + (skipped > 1 ? 'those' : 'it') + '.' : '') + '</p>';
+        if (!quickable.length) return intro + U.empty('No goals here take a typed-in value.');
+        return intro + '<form id="quick-form" novalidate><div class="card" style="padding:0"><div class="table-wrap"><table class="data quick-table"><caption class="sr-only">Quick update: new value, status and note for each goal</caption><thead><tr><th scope="col">Goal</th><th scope="col">New value</th><th scope="col">Status</th><th scope="col">Note</th></tr></thead><tbody>' +
+          quickable.map(function (x) {
+            var unit = x.measurementType === 'Currency' ? 'AED' : (x.unit || '');
+            var input = x.measurementType === 'Binary'
+              ? '<select data-v aria-label="' + esc('Done? ' + x.code) + '"><option value="0"' + (x.current >= 1 ? '' : ' selected') + '>Not done yet</option><option value="1"' + (x.current >= 1 ? ' selected' : '') + '>Done</option></select>'
+              : '<div class="input-unit"><input type="number" step="any" data-v value="' + esc(x.current) + '" aria-label="' + esc('New value for ' + x.code + (unit ? ' (' + unit + ')' : '')) + '"><span aria-hidden="true">' + esc(unit) + '</span></div>';
+            return '<tr data-q="' + esc(x.id) + '"><td class="cell-title">' + U.okrLink(x) + '<div class="small muted">' + esc(O.fmtValue(x, x.current)) + ' now · target ' + esc(O.fmtTarget(x)) + ' · ' + O.fmtRelative(x.lastCheckInOn) + '</div></td>' +
+              '<td class="q-value">' + input + '<div class="small q-prog" aria-live="polite"></div></td>' +
+              '<td><select data-s aria-label="' + esc('Status for ' + x.code) + '"></select></td>' +
+              '<td class="q-note"><input type="text" data-n placeholder="What changed?" aria-label="' + esc('Note for ' + x.code) + '"><span class="error" hidden>Add a sentence (10+ characters).</span></td></tr>';
+          }).join('') + '</tbody></table></div></div>' +
+          '<div class="save-bar" id="save-bar" hidden><span id="save-count" aria-live="polite"></span><span class="spacer"></span><button type="button" class="btn" id="q-discard">Discard</button><button type="submit" class="btn btn-primary">' + U.icon('check') + '<span id="save-label">Save</span></button></div></form>';
+      }
 
-      var go = function () {
-        var s = document.querySelector('input[name="scope"]:checked').value;
-        window.location.href = 'checkin.html?scope=' + s + ($('done').checked ? '&done=1' : '');
+      var reload = function (patch) {
+        var p = { scope: scope, done: showDone ? '1' : '', mode: quick ? 'quick' : '' };
+        Object.keys(patch || {}).forEach(function (k) { p[k] = patch[k]; });
+        var qs = Object.keys(p).filter(function (k) { return p[k] && !(k === 'mode' && p[k] === 'list'); }).map(function (k) { return k + '=' + encodeURIComponent(p[k]); }).join('&');
+        window.location.href = 'checkin.html' + (qs ? '?' + qs : '');
       };
-      document.querySelectorAll('input[name="scope"]').forEach(function (x) { x.addEventListener('change', go); });
-      $('done').addEventListener('change', go);
+      document.querySelectorAll('[data-scope]').forEach(function (b) { b.addEventListener('click', function () { reload({ scope: b.getAttribute('data-scope') }); }); });
+      document.querySelectorAll('[data-mode]').forEach(function (b) { b.addEventListener('click', function () { reload({ mode: b.getAttribute('data-mode') }); }); });
+      $('done').addEventListener('change', function () { reload({ done: $('done').checked ? '1' : '' }); });
+      if ($('quick-form')) bindQuick();
+    }
+
+    /** Quick update: several check-ins in one go. Each changed row becomes a normal check-in. */
+    function bindQuick() {
+      var rows = Array.prototype.slice.call(document.querySelectorAll('[data-q]'));
+      function state(tr) {
+        var x = O.okr(tr.getAttribute('data-q')), vEl = tr.querySelector('[data-v]'), raw = vEl.value, n = Number(raw);
+        var ok = String(raw).trim() !== '' && isFinite(n);
+        var progress = ok ? O.measuredProgress(Object.assign({}, x, { current: n })) : x.progress;
+        var chosen = tr.querySelector('[data-s]').value, note = tr.querySelector('[data-n]').value.trim();
+        var changed = (ok && n !== Number(x.current)) || !ok || !!chosen || !!note;
+        return { x: x, ok: ok, value: n, progress: progress, chosen: chosen, note: note, changed: changed };
+      }
+      function paint(tr) {
+        var s = state(tr), sel = tr.querySelector('[data-s]'), keep = sel.value;
+        var suggested = O.suggestStatus(s.progress, s.x);
+        sel.innerHTML = '<option value="">Suggested: ' + esc(O.STATUS[suggested].label) + '</option>' + ['OnTrack', 'AtRisk', 'OffTrack', 'Completed'].filter(function (k) { return !(O.isStay(s.x) && k === 'Completed'); }).map(function (k) {
+          return '<option value="' + k + '"' + (k === keep ? ' selected' : '') + '>' + esc(O.STATUS[k].label) + '</option>';
+        }).join('');
+        var diff = Math.round(s.progress) - Math.round(s.x.progress);
+        tr.querySelector('.q-prog').innerHTML = s.ok ? (diff ? '<span class="' + (diff > 0 ? 'up' : 'down') + '">' + Math.round(s.x.progress) + '% → ' + Math.round(s.progress) + '%</span>' : '<span class="muted">' + Math.round(s.progress) + '%</span>') : '<span class="error">Enter a number.</span>';
+        tr.classList.toggle('q-changed', s.changed);
+      }
+      function count() {
+        var n = rows.filter(function (tr) { return state(tr).changed; }).length;
+        $('save-bar').hidden = !n;
+        $('save-count').textContent = n + ' goal' + (n === 1 ? '' : 's') + ' changed';
+        $('save-label').textContent = 'Save ' + n + ' check-in' + (n === 1 ? '' : 's');
+      }
+      rows.forEach(function (tr) {
+        paint(tr);
+        tr.addEventListener('input', function (e) { if (!e.target.matches('[data-s]')) paint(tr); count(); });
+        tr.addEventListener('change', function () { paint(tr); count(); });
+      });
+      count();
+      $('q-discard').addEventListener('click', function () { window.location.reload(); });
+      $('quick-form').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var changed = rows.filter(function (tr) { return state(tr).changed; }), firstBad = null;
+        changed.forEach(function (tr) {
+          var s = state(tr), noteEl = tr.querySelector('[data-n]'), err = tr.querySelector('.q-note .error');
+          var noteOk = s.note.length >= 10;
+          err.hidden = noteOk;
+          if (noteOk) noteEl.removeAttribute('aria-invalid'); else noteEl.setAttribute('aria-invalid', 'true');
+          if (!s.ok) firstBad = firstBad || tr.querySelector('[data-v]');
+          if (!noteOk) firstBad = firstBad || noteEl;
+        });
+        if (firstBad) { $('save-count').innerHTML = '<span class="save-err">Each changed goal needs a valid value and a short note.</span>'; firstBad.focus(); return; }
+        changed.forEach(function (tr) {
+          var s = state(tr);
+          O.addCheckIn({ okrId: s.x.id, value: s.value, status: s.chosen || null, narrative: s.note });
+        });
+        U.flash(changed.length + ' check-in' + (changed.length === 1 ? '' : 's') + ' saved', 'success', 'Progress and status were recalculated up the hierarchy.');
+        window.location.href = window.location.href.replace(/([?&])mode=quick&?/, '$1').replace(/[?&]$/, '');
+      });
     }
     function channelText(ch) {
       ch = ch || {};
@@ -112,8 +200,8 @@
       '<div id="done-msg"></div>' +
       '<div class="grid grid-2" style="align-items:start"><form id="ci-form" class="card stack" novalidate aria-label="Check-in">' +
         '<h2 class="section-title" style="margin:0">Update</h2>' + valueField +
-        '<fieldset><legend>Status</legend><div class="radio-row" id="status-row"></div><p class="hint" id="status-hint" style="margin:6px 0 0"></p></fieldset>' +
-        '<div class="field"><label class="field-label" for="confidence">Confidence of reaching the target: <span id="conf-val">7</span>/10</label><input type="range" id="confidence" min="1" max="10" value="7" aria-valuetext="7 out of 10"></div>' +
+        '<fieldset><legend>Status ' + U.help('status') + '</legend><div class="radio-row" id="status-row"></div><p class="hint" id="status-hint" style="margin:6px 0 0"></p></fieldset>' +
+        '<div class="field"><div class="label-row"><label class="field-label" for="confidence">Confidence of reaching the target: <span id="conf-val">7</span>/10</label>' + U.help('confidence') + '</div><input type="range" id="confidence" min="1" max="10" value="7" aria-valuetext="7 out of 10"></div>' +
         '<div class="field"><label class="field-label" for="narrative">Narrative<span class="req" aria-hidden="true">*</span></label>' +
         '<textarea id="narrative" rows="4" aria-required="true" aria-describedby="narr-hint" placeholder="What changed, what is blocking, what help is needed?"></textarea>' +
         '<span class="hint" id="narr-hint">At least one sentence (10+ characters).</span><span class="error" id="narr-err" hidden>Write at least a sentence (10+ characters) about progress and blockers.</span></div>' +

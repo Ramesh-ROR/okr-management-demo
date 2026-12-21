@@ -52,20 +52,27 @@
       var conn = o.dataSource && O.connection(o.dataSource.connectionId);
       var canEdit = O.can.edit(o);
 
+      // One primary action, Edit beside it, everything else in the "More actions" menu.
+      var canCheckIn = O.can.checkIn(o) && O.can.nav('checkin') && o.measurementType !== 'Tasks';
       var actions = '';
-      if (O.can.checkIn(o) && O.can.nav('checkin') && o.measurementType !== 'Tasks') actions += '<a class="btn btn-primary" href="checkin.html?id=' + encodeURIComponent(o.id) + '">' + U.icon('checkin') + '<span>Check in</span></a>';
-      if (canEdit) actions += '<a class="btn" href="okr-edit.html?id=' + encodeURIComponent(o.id) + '">' + U.icon('edit') + '<span>Edit</span></a>';
-      if (childLevel && O.can.create(childLevel)) actions += '<a class="btn" href="okr-edit.html?level=' + childLevel + '&parent=' + encodeURIComponent(o.id) + '">' + U.icon('plus') + '<span>Add ' + esc(O.LEVEL_LABELS[childLevel].toLowerCase()) + '</span></a>';
-      if (O.parentLevelsFor('Personal').indexOf(o.level) >= 0 && O.can.create('Personal')) actions += '<a class="btn" href="okr-edit.html?level=Personal&parent=' + encodeURIComponent(o.id) + '">' + U.icon('plus') + '<span>Align my goal</span></a>';
-      if (O.can.create(o.level)) actions += '<a class="btn btn-subtle" href="okr-edit.html?copy=' + encodeURIComponent(o.id) + '">' + U.icon('copy') + '<span>Duplicate</span></a>';
-      if (canEdit && o.approvalState === 'Approved' && O.levelConfig(o.level).approvalRequired) actions += '<button type="button" class="btn btn-subtle" id="req">' + U.icon('approvals') + '<span>Request change</span></button>';
-      if (O.db.config.ai.enabled && O.db.config.ai.features.summariseCheckIns) actions += '<button type="button" class="btn btn-subtle" id="ai-sum">' + U.icon('ai') + '<span>Summarise</span></button>';
-      if (O.can.remove(o)) actions += '<button type="button" class="btn btn-subtle danger-text" id="delete">' + U.icon('trash') + '<span>Delete</span></button>';
+      if (canCheckIn) actions += '<a class="btn btn-primary" href="checkin.html?id=' + encodeURIComponent(o.id) + '">' + U.icon('checkin') + '<span>Check in</span></a>';
+      if (canEdit) actions += '<a class="btn' + (canCheckIn ? '' : ' btn-primary') + '" href="okr-edit.html?id=' + encodeURIComponent(o.id) + '">' + U.icon('edit') + '<span>Edit</span></a>';
+      var more = [
+        childLevel && O.can.create(childLevel) ? { label: 'Add ' + O.LEVEL_LABELS[childLevel].toLowerCase(), icon: 'plus', href: 'okr-edit.html?level=' + childLevel + '&parent=' + encodeURIComponent(o.id) } : null,
+        O.parentLevelsFor('Personal').indexOf(o.level) >= 0 && O.can.create('Personal') ? { label: 'Align my goal to this', icon: 'target', href: 'okr-edit.html?level=Personal&parent=' + encodeURIComponent(o.id) } : null,
+        O.can.create(o.level) ? { label: 'Duplicate', icon: 'copy', href: 'okr-edit.html?copy=' + encodeURIComponent(o.id) } : null,
+        canEdit && o.approvalState === 'Approved' && O.levelConfig(o.level).approvalRequired ? { label: 'Request a change…', icon: 'approvals', id: 'req' } : null,
+        O.db.config.ai.enabled && O.db.config.ai.features.summariseCheckIns ? { label: 'Summarise with AI', icon: 'ai', id: 'ai-sum' } : null,
+        { label: 'Copy link', icon: 'link', id: 'copy-link' },
+      ].filter(Boolean);
+      if (O.can.remove(o)) more.push({ divider: true }, { label: 'Delete…', icon: 'trash', id: 'delete', danger: true });
+      actions += U.menu({ icon: 'more', cls: 'btn-icon-only', ariaLabel: 'More actions', title: 'More actions', items: more });
 
       var html = U.pageHeader({
         before: U.breadcrumb(o),
         title: o.title,
-        subtitle: U.levelChip(o.level) + ' <strong>' + esc(o.code) + '</strong> ' + U.statusBadge(o.status) + ' ' + U.approvalChip(o.approvalState) + ' ' + U.visibilityChip(o) + ' ' + U.labelChips(o) + ' ' + U.flagChips(o),
+        subtitle: '<span class="chip-row"><span class="code-tag">' + esc(o.code) + '</span>' + U.levelChip(o.level) + U.statusBadge(o.status) + U.approvalChip(o.approvalState) + U.flagChips(o) +
+          U.visibilityChip(o) + '</span>',
         actions: actions,
       });
       if (o.closedState) html += '<div class="msg msg-info" style="margin-block-end:16px">This goal is <strong>' + esc(O.CLOSED_STATES[o.closedState].toLowerCase()) + '</strong> at the end of ' + esc(O.cycle(o.cycleId).name) + ' with ' + O.pct(o.progress) + ' progress. It is read-only.</div>';
@@ -82,7 +89,7 @@
       if (!stay && !o.closedState) progressText += ' Expected by today: ' + O.pct(expected) + ' (' + (gap >= 0 ? gap + ' points ahead' : -gap + ' points behind') + ').';
 
       html += '<div class="detail-grid" style="margin-block-end:20px"><div class="stack">' +
-        '<section class="card" aria-labelledby="prog-h"><h2 class="card-title" id="prog-h" style="margin-block-end:10px">Progress</h2>' +
+        '<section class="card" aria-labelledby="prog-h"><h2 class="card-title" id="prog-h" style="margin-block-end:10px">Progress ' + U.help(rolled ? 'rollup' : stay ? 'threshold' : 'expected') + '</h2>' +
         '<div class="big-progress"><span class="num">' + O.pct(o.progress) + '</span>' + U.statusBadge(o.status) + '</div><div style="margin-block:10px">' + U.progress(o.progress, o.status, o.code) + '</div>' +
         '<p class="muted" style="margin:0">' + progressText + '</p>' + (o.description ? '<p style="margin:12px 0 0">' + esc(o.description) + '</p>' : '') + '</section>';
       if (conn) {
@@ -102,10 +109,10 @@
         '<dt>Owner</dt><dd>' + U.person(o.ownerId, true) + '</dd>' +
         ((o.coOwnerIds || []).length ? '<dt>Co-owners</dt><dd class="stack-sm">' + o.coOwnerIds.map(function (c) { return U.person(c); }).join('') + '</dd>' : '') +
         '<dt>Department</dt><dd>' + esc((O.dept(o.departmentId) || {}).name || '–') + '</dd><dt>Team</dt><dd>' + esc((O.team(o.teamId) || {}).name || '–') + '</dd>' +
-        '<dt>Aligned to</dt><dd>' + (parent ? U.okrLink(parent, false) + (O.countsInRollup(o) ? '' : ' <span class="muted small">(alignment only – not counted in its progress)</span>') : '–') + '</dd>' +
+        '<dt>Aligned to ' + U.help('aligned') + '</dt><dd>' + (parent ? U.okrLink(parent, false) + (O.countsInRollup(o) ? '' : ' <span class="muted small">(alignment only – not counted in its progress)</span>') : '–') + '</dd>' +
         '<dt>Measured as</dt><dd>' + esc(O.MEASUREMENT_LABELS[o.measurementType]) + '</dd>' +
         (rolled ? '' : '<dt>Target</dt><dd>' + esc(O.fmtTarget(o)) + '</dd>') +
-        '<dt>Weight</dt><dd>' + esc(o.weight) + (share !== null && parent ? ' <span class="muted">(' + Math.round(share) + '% of ' + esc(parent.code) + ')</span>' : '') + '</dd>' +
+        '<dt>Weight ' + U.help('weight') + '</dt><dd>' + esc(o.weight) + (share !== null && parent ? ' <span class="muted">(' + Math.round(share) + '% of ' + esc(parent.code) + ')</span>' : '') + '</dd>' +
         '<dt>Labels</dt><dd>' + (U.labelChips(o) || '–') + '</dd>' +
         '<dt>Visibility</dt><dd>' + esc(o.visibility === 'Private' ? 'Private' : o.visibility === 'Department' ? 'Department only' : 'Everyone') + '</dd>' +
         '<dt>Cycle</dt><dd>' + esc((O.cycle(o.cycleId) || {}).name || o.cycleId) + '</dd>' +
@@ -115,12 +122,17 @@
         '</dl></section></div>';
 
       // tabs
+      // The first tab opens by default: what matters most for this kind of goal.
       var T = U.tabButton, Pn = U.tabPanel, tabs = '', panels = '';
-      if (childLevel) { tabs += T('children', esc(O.LEVEL_LABELS[childLevel]) + 's', kids.length); panels += Pn('children', childrenPanel(kids, childLevel)); }
-      if (O.parentLevelsFor('Personal').indexOf(o.level) >= 0) { tabs += T('aligned', 'Aligned individual goals', aligned.length); panels += Pn('aligned', alignedPanel(aligned)); }
-      if (o.measurementType === 'Tasks') { tabs += T('tasks', 'Tasks', tasks.filter(function (t) { return t.done; }).length + '/' + tasks.length); panels += Pn('tasks', tasksPanel(tasks)); }
-      tabs += T('checkins', 'Check-ins', cis.length) + T('comments', 'Comments', comments.length) + T('approvals', 'Approvals', approvals.length) + T('activity', 'Activity', activity.length);
-      panels += Pn('checkins', checkinsPanel(cis)) + Pn('comments', commentsPanel(comments)) + Pn('approvals', approvalsPanel(approvals)) + Pn('activity', activityPanel(activity));
+      var tabList = [];
+      if (childLevel) tabList.push(['children', esc(O.LEVEL_LABELS[childLevel]) + 's', kids.length, function () { return childrenPanel(kids, childLevel); }]);
+      if (O.parentLevelsFor('Personal').indexOf(o.level) >= 0) tabList.push(['aligned', 'Aligned individual goals', aligned.length, function () { return alignedPanel(aligned); }]);
+      if (o.measurementType === 'Tasks') tabList.push(['tasks', 'Tasks', tasks.filter(function (t) { return t.done; }).length + '/' + tasks.length, function () { return tasksPanel(tasks); }]);
+      tabList.push(['checkins', 'Check-ins', cis.length, function () { return checkinsPanel(cis); }]);
+      var firstKey = rolled ? 'children' : o.measurementType === 'Tasks' ? 'tasks' : 'checkins';
+      tabList.sort(function (a, b) { return (b[0] === firstKey ? 1 : 0) - (a[0] === firstKey ? 1 : 0); });
+      tabList.push(['comments', 'Comments', comments.length, function () { return commentsPanel(comments); }], ['approvals', 'Approvals', approvals.length, function () { return approvalsPanel(approvals); }], ['activity', 'Activity', activity.length, function () { return activityPanel(activity); }]);
+      tabList.forEach(function (t) { tabs += T(t[0], t[1], t[2]); panels += Pn(t[0], t[3]()); });
       html += '<section id="tabs"><div class="tablist" role="tablist" aria-label="Goal information">' + tabs + '</div>' + panels + '</section>';
       main.innerHTML = html;
       U.tabs($('tabs'));
@@ -154,7 +166,7 @@
     }
     function checkinsPanel(cis) {
       if (!cis.length) return U.empty('No check-ins yet.');
-      return '<div class="card" style="padding:0"><div class="table-wrap"><table class="data"><thead><tr><th scope="col">Date</th><th scope="col">By</th><th scope="col" class="num">Value</th><th scope="col" class="num">Progress</th><th scope="col">Status</th><th scope="col">Confidence</th><th scope="col">Narrative</th></tr></thead><tbody>' +
+      return '<div class="card" style="padding:0"><div class="table-wrap"><table class="data"><thead><tr><th scope="col">Date</th><th scope="col">By</th><th scope="col" class="num">Value</th><th scope="col" class="num">Progress</th><th scope="col">Status</th><th scope="col">Confidence ' + U.help('confidence') + '</th><th scope="col">Narrative</th></tr></thead><tbody>' +
         cis.slice().reverse().map(function (c) {
           var u = O.user(c.authorId);
           return '<tr><td class="nowrap">' + O.fmtDate(c.date) + (c.channel && c.channel !== 'Web' ? '<div class="small muted">via ' + esc(c.channel) + '</div>' : '') + '</td><td class="nowrap small">' + esc(u ? u.displayName : '–') + '</td><td class="num nowrap">' + esc(O.fmtValue(o, c.value)) + '</td><td class="num">' + Math.round(c.progress) + '%</td><td>' + U.statusBadge(c.status) + '</td><td>' + (c.confidence ? confidenceBars(c.confidence) : '–') + '</td><td>' + esc(c.narrative) + '</td></tr>';
@@ -201,6 +213,12 @@
         render();
       });
       if ($('req')) $('req').addEventListener('click', requestDialog);
+      if ($('copy-link')) $('copy-link').addEventListener('click', function () {
+        var url = window.location.href.split('#')[0].replace(/([?&])(as|dir)=[^&]*&?/g, '$1').replace(/[?&]$/, '');
+        var done = function () { U.toast('Link copied', 'success', 'Anyone with access can open ' + o.code + ' from it.'); };
+        if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(url).then(done, function () { U.toast('Copy is not available here', 'error'); });
+        else U.toast('Copy is not available here', 'error', 'Copy the address from the browser bar instead.');
+      });
       if ($('sync')) $('sync').addEventListener('click', function () {
         var before = o.progress;
         var v = O.syncNow(o.id);

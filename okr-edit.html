@@ -70,6 +70,19 @@
     var templates = (cfg.templates || []).filter(function (t) { return levels.indexOf(t.level) >= 0; });
     var feedConns = (O.db.connections || []).filter(function (c) { return c.type === 'PowerBI' || c.type === 'SharePointExcel' || c.type === 'API'; });
     var title = editing ? 'Edit ' + O.LEVEL_LABELS[editing.level].toLowerCase() + ' ' + editing.code : copyOf ? 'Duplicate ' + copyOf.code : 'New goal';
+    var TYPE_SHORT = {
+      RolledUp: 'Average of its child goals', Numeric: 'A number, from baseline to target', Percentage: 'A percentage, from baseline to target',
+      Currency: 'An amount in AED', Milestone: 'Milestones done out of a total', StayAbove: 'Keep a KPI at or above a threshold',
+      StayBelow: 'Keep a KPI at or below a threshold', Binary: 'Done or not done', Tasks: 'Share of linked tasks completed',
+    };
+    var TYPE_GLYPH = {
+      RolledUp: ['icon', 'explorer'], Numeric: ['text', '123'], Percentage: ['text', '%'], Currency: ['text', 'AED'], Milestone: ['icon', 'flag'],
+      StayAbove: ['icon', 'arrowUp'], StayBelow: ['icon', 'arrowDown'], Binary: ['icon', 'check'], Tasks: ['icon', 'approvals'],
+    };
+    var STEP_FIELDS = { what: ['level', 'parentId', 'title', 'description'], who: ['ownerId', 'departmentId', 'teamId', 'visibility', 'labels'], measure: ['measurementType', 'unit', 'baseline', 'target', 'taskText'], when: ['weight', 'startDate', 'dueDate'] };
+    function section(n, key, heading, desc) {
+      return '<section class="card form-section" id="sec-' + key + '" aria-labelledby="sec-' + key + '-h"><div class="form-section-head"><span class="step-num" aria-hidden="true">' + n + '</span><div><h2 class="card-title" id="sec-' + key + '-h">' + esc(heading) + '</h2><p class="card-desc">' + esc(desc) + '</p></div></div>';
+    }
 
     main.innerHTML = U.pageHeader({
       before: editing ? U.breadcrumb(editing) : '',
@@ -78,7 +91,9 @@
       actions: !editing && O.can.create() ? '<a class="btn btn-subtle" href="import.html">' + U.icon('upload') + '<span>Bulk import from Excel</span></a>' : '',
     }) +
     '<div id="err-summary" class="msg msg-error" tabindex="-1" hidden style="margin-block-end:16px"></div>' +
-    '<div class="detail-grid"><form id="form" class="card stack" novalidate aria-label="' + esc(title) + '">' +
+    '<div class="detail-grid form-layout"><form id="form" class="stack form-steps" novalidate aria-label="' + esc(title) + '">' +
+      section(1, 'what', 'What is the goal?', 'Its type, where it sits in the cascade and what it should achieve.') +
+      '<div id="hier-form">' + U.hierarchy({ current: v.level }) + '</div>' +
       (!editing && templates.length ? '<div class="template-bar"><label class="field"><span class="field-label">Start from a template</span><select id="template">' + U.selectOptions(templates.map(function (t) { return { value: t.id, label: t.name + ' (' + O.LEVEL_LABELS[t.level] + ')' }; }), '', 'Blank goal') + '</select><span class="hint">Templates are managed in Administration.</span></label></div>' : '') +
       '<div class="form-grid">' +
       field('level', 'Goal type', '<select id="level"' + (editing ? ' disabled' : '') + '>' + U.selectOptions(levels.map(function (l) { return { value: l, label: O.LEVEL_LABELS[l] }; }), v.level) + '</select>', true, editing ? 'The goal type cannot be changed after creation.' : 'Only the goal types your role may create are listed.') +
@@ -86,42 +101,59 @@
       '<label class="check full" id="f-contrib"><input type="checkbox" id="contributesToParent"' + (v.contributesToParent !== false ? ' checked' : '') + '> Count this goal’s progress in the parent’s roll-up</label>' +
       field('title', 'Title', '<input type="text" id="title" maxlength="160" value="' + esc(v.title) + '">', true, 'Outcome-focused and specific, at least 10 characters.', 'full') +
       field('description', 'Description', '<textarea id="description" rows="3">' + esc(v.description) + '</textarea>' + (cfg.ai.enabled && cfg.ai.features.aiDescriptions ? '<div><button type="button" class="btn btn-sm btn-subtle" id="ai-desc">' + U.icon('ai') + '<span>Write with AI</span></button></div>' : ''), false, '', 'full') +
+      '</div></section>' +
+      section(2, 'who', 'Who owns it?', 'The people accountable, where it belongs and who can see it.') + '<div class="form-grid">' +
       field('ownerId', 'Owner', '<select id="ownerId">' + U.selectOptions(users, v.ownerId, 'Choose an owner') + '</select>', true) +
       '<div class="field" id="f-coOwnerIds"><span class="field-label" id="co-l">Co-owners</span><details class="multi"><summary id="co-summary">None</summary><div class="multi-list" role="group" aria-labelledby="co-l">' +
         users.map(function (u) { return '<label class="check"><input type="checkbox" name="co" value="' + esc(u.value) + '"' + ((v.coOwnerIds || []).indexOf(u.value) >= 0 ? ' checked' : '') + '> ' + esc(u.label) + '</label>'; }).join('') + '</div></details><span class="hint">Co-owners can check in and edit.</span></div>' +
       field('departmentId', 'Department', '<select id="departmentId">' + U.selectOptions(O.db.departments.map(function (d) { return { value: d.id, label: d.name }; }), v.departmentId, 'Choose a department') + '</select>', true) +
       field('teamId', 'Team', '<select id="teamId"></select>', false) +
-      field('visibility', 'Visibility', '<select id="visibility">' + U.selectOptions([{ value: 'Public', label: 'Everyone in the division' }, { value: 'Department', label: 'Own department only' }, { value: 'Private', label: 'Private – owner, co-owners and their managers' }], v.visibility) + '</select>', true) +
+      field('visibility', 'Visibility', '<select id="visibility">' + U.selectOptions([{ value: 'Public', label: 'Everyone in the division' }, { value: 'Department', label: 'Own department only' }, { value: 'Private', label: 'Private – owner, co-owners and their managers' }], v.visibility) + '</select>', true, '', '', 'visibility') +
       '<div class="field" id="f-labels"><span class="field-label" id="lab-l">Labels<span class="req" data-req aria-hidden="true" hidden>*</span></span><div class="chip-picker" role="group" aria-labelledby="lab-l">' +
         (cfg.labels || []).map(function (l) { return '<label class="chip-option"><input type="checkbox" name="label" value="' + esc(l.id) + '"' + ((v.labels || []).indexOf(l.id) >= 0 ? ' checked' : '') + '><span style="background:' + esc(l.bg) + ';color:' + esc(l.ink) + '">' + esc(l.name) + '</span></label>'; }).join('') +
         '</div><span class="error" id="labels-err" hidden></span></div>' +
-      field('measurementType', 'Progress measured as', '<select id="measurementType"' + (editing && editing.measurementType === 'Tasks' ? ' disabled' : '') + '>' + U.selectOptions(allowedTypes.map(function (m) { return { value: m, label: O.MEASUREMENT_LABELS[m] }; }), v.measurementType) + '</select>', true) +
+      '</div></section>' +
+      section(3, 'measure', 'How is progress measured?', 'Pick how progress is worked out, then the values it is measured against.') + '<div class="form-grid">' +
+      // The cards drive a hidden select, so the rest of the form keeps reading $('measurementType').value.
+      '<fieldset class="field full type-field" id="f-measurementType"><legend class="field-label">Progress measured as<span class="req" data-req aria-hidden="true">*</span></legend>' +
+        '<select id="measurementType" hidden' + (editing && editing.measurementType === 'Tasks' ? ' disabled' : '') + '>' + U.selectOptions(allowedTypes.map(function (m) { return { value: m, label: O.MEASUREMENT_LABELS[m] }; }), v.measurementType) + '</select>' +
+        '<div class="type-cards">' + allowedTypes.map(function (m) {
+          var g = TYPE_GLYPH[m] || ['text', '#'];
+          return '<label class="type-card"><input type="radio" name="mtype" value="' + esc(m) + '"' + (m === v.measurementType ? ' checked' : '') + (editing && editing.measurementType === 'Tasks' ? ' disabled' : '') + '>' +
+            '<span class="type-glyph" aria-hidden="true">' + (g[0] === 'icon' ? U.icon(g[1]) : esc(g[1])) + '</span><span class="type-text"><span class="type-name">' + esc(O.MEASUREMENT_LABELS[m]) + '</span><span class="type-desc">' + esc(TYPE_SHORT[m] || '') + '</span></span></label>';
+        }).join('') + '</div>' +
+        '<span class="hint" id="measurementType-hint"></span><span class="error" id="measurementType-err" hidden></span></fieldset>' +
       field('unit', 'Unit', '<input type="text" id="unit" maxlength="20" value="' + esc(v.unit) + '" placeholder="e.g. %, min, km, substations">', false, '', 'measured') +
-      field('baseline', 'Baseline', '<input type="number" step="any" id="baseline" value="' + esc(v.baseline) + '">', false, '', 'measured') +
-      field('target', 'Target', '<input type="number" step="any" id="target" value="' + esc(v.target) + '">', false, '', 'measured') +
+      field('baseline', 'Baseline', '<input type="number" step="any" id="baseline" value="' + esc(v.baseline) + '">', false, '', 'measured', 'baseline') +
+      field('target', 'Target', '<input type="number" step="any" id="target" value="' + esc(v.target) + '">', false, '', 'measured', 'target') +
       (editing ? '' : '<div class="field full" id="f-tasks" hidden><label for="taskText" class="field-label">Tasks (one per line)<span class="req" aria-hidden="true">*</span></label><textarea id="taskText" rows="4" placeholder="Survey section 8&#10;Survey section 9">' + esc(v.taskText || '') + '</textarea><span class="hint">Created in Microsoft Planner (or To Do for individual goals) and linked to this goal.</span><span class="error" id="taskText-err" hidden></span></div>') +
       '<div class="field full" id="f-source"><label for="dataSource" class="field-label">Update the value automatically from</label><div class="row nowrap"><select id="dataSource" style="flex:1">' +
         U.selectOptions(feedConns.map(function (c) { return { value: c.id, label: c.name + ' (' + O.CONNECTION_TYPES[c.type] + ')' }; }), v.dataSource ? v.dataSource.connectionId : '', 'Nobody – owners update it in check-ins') +
         '</select><label class="sr-only" for="dataField">Field or cell</label><input type="text" id="dataField" placeholder="Field, column or cell" value="' + esc(v.dataSource ? v.dataSource.field : '') + '" style="flex:1"></div><span class="hint">Connections are managed in Administration › Data connections.</span></div>' +
-      field('weight', 'Weight', '<input type="number" min="0" max="100" step="1" id="weight" value="' + esc(v.weight) + '">', true, '') +
-      '<div></div>' +
-      field('startDate', 'Start date', '<input type="date" id="startDate" value="' + esc(v.startDate) + '" min="' + cycle.startDate + '" max="' + cycle.endDate + '">', true) +
-      field('dueDate', 'Due date', '<input type="date" id="dueDate" value="' + esc(v.dueDate) + '" min="' + cycle.startDate + '" max="' + cycle.endDate + '">', false) +
       '</div>' +
       (editing && editing.measurementType !== 'RolledUp' ? '<p class="hint" style="margin:0">The current value (' + esc(O.fmtValue(editing, editing.current)) + ') changes through check-ins' + (editing.measurementType === 'Tasks' ? ' and task updates' : '') + '.</p>' : '') +
-      '<div class="form-footer"><a class="btn btn-subtle" href="' + (editing ? 'okr.html?id=' + encodeURIComponent(editing.id) : 'explorer.html') + '">Cancel</a>' +
+      '</section>' +
+      section(4, 'when', 'Weight and timing', 'How much it counts towards its parent, and when it runs.') + '<div class="form-grid form-grid-3">' +
+      field('weight', 'Weight', '<input type="number" min="0" max="100" step="1" id="weight" value="' + esc(v.weight) + '">', true, '', '', 'weight') +
+      field('startDate', 'Start date', '<input type="date" id="startDate" value="' + esc(v.startDate) + '" min="' + cycle.startDate + '" max="' + cycle.endDate + '">', true) +
+      field('dueDate', 'Due date', '<input type="date" id="dueDate" value="' + esc(v.dueDate) + '" min="' + cycle.startDate + '" max="' + cycle.endDate + '">', false) +
+      '</div></section>' +
+      '<div class="form-footer form-footer-sticky"><a class="btn btn-subtle" href="' + (editing ? 'okr.html?id=' + encodeURIComponent(editing.id) : 'explorer.html') + '">Cancel</a>' +
       (editing ? '<button type="submit" class="btn btn-primary" data-mode="save">' + U.icon('check') + '<span>Save changes</span></button>'
         : '<button type="submit" class="btn" data-mode="draft" id="btn-draft">Save as draft</button><button type="submit" class="btn btn-primary" data-mode="submit" id="btn-submit">' + U.icon('check') + '<span id="btn-submit-label">Create</span></button>') +
       '</div></form>' +
-      '<aside class="stack"><section class="card" aria-labelledby="help-h"><h2 class="card-title" id="help-h" style="margin-block-end:8px">How it rolls up</h2><div id="weight-help" class="small"></div></section>' +
+      '<aside class="stack form-aside"><nav class="card stepper" aria-label="Form sections"><ol>' +
+        [['what', 'What is the goal?'], ['who', 'Who owns it?'], ['measure', 'How it is measured'], ['when', 'Weight and timing']].map(function (s, i) {
+          return '<li><a href="#sec-' + s[0] + '" data-step="' + s[0] + '"><span class="step-num" aria-hidden="true">' + (i + 1) + '</span><span class="step-label">' + esc(s[1]) + '</span><span class="step-state sr-only"></span></a></li>';
+        }).join('') + '</ol></nav>' +
+      '<section class="card" aria-labelledby="help-h"><h2 class="card-title" id="help-h" style="margin-block-end:8px">How it rolls up</h2><div id="weight-help" class="small"></div></section>' +
       '<section class="card" aria-labelledby="rules-h"><h2 class="card-title" id="rules-h" style="margin-block-end:8px">Rules for this goal type</h2><div id="level-help" class="small"></div></section>' +
-      '<section class="card" aria-labelledby="types-h"><h2 class="card-title" id="types-h" style="margin-block-end:8px">Progress types</h2><div id="type-help" class="small"></div></section>' +
       (cfg.ai.enabled ? '<section class="card" id="ai-help" aria-labelledby="aih-h"><h2 class="card-title" id="aih-h" style="margin-block-end:8px">Need help with wording?</h2><p class="small muted">AI Assist drafts objectives with key results, or proposes measurable key results for an objective.</p><button type="button" class="btn btn-sm" id="ai-btn">' + U.icon('ai') + '<span>Open AI Assist</span></button></section>' : '') +
       '</aside></div>';
 
-    function field(id, labelText, control, required, hint, cls) {
+    function field(id, labelText, control, required, hint, cls, helpKey) {
       return '<div class="field' + (cls === 'full' ? ' full' : '') + '" id="f-' + id + '"' + (cls === 'measured' ? ' data-measured' : '') + '>' +
-        '<label for="' + id + '" class="field-label">' + esc(labelText) + '<span class="req" data-req aria-hidden="true"' + (required ? '' : ' hidden') + '>*</span></label>' + control +
+        (helpKey ? '<div class="label-row">' : '') + '<label for="' + id + '" class="field-label">' + esc(labelText) + '<span class="req" data-req aria-hidden="true"' + (required ? '' : ' hidden') + '>*</span></label>' + (helpKey ? U.help(helpKey) + '</div>' : '') + control +
         '<span class="hint" id="' + id + '-hint">' + (hint || '') + '</span><span class="error" id="' + id + '-err" hidden></span></div>';
     }
 
@@ -179,7 +211,8 @@
       $('baseline-hint').textContent = stay ? 'Where the KPI was when the goal started; used to show how far below the threshold it is.' : 'Value at the start of the cycle.';
       $('target-hint').textContent = m === 'StayAbove' ? 'Met while the value is at or above this.' : m === 'StayBelow' ? 'Met while the value is at or below this.' : 'Can be lower than the baseline (for example, fewer outages).';
       $('measurementType-hint').textContent = TYPE_HELP[m] || '';
-      $('type-help').innerHTML = '<ul style="margin:0;padding-inline-start:18px">' + allowedTypes.map(function (t) { return '<li' + (t === m ? ' style="font-weight:600"' : '') + '>' + esc(O.MEASUREMENT_LABELS[t]) + '</li>'; }).join('') + '</ul><p class="muted" style="margin:8px 0 0">Your administrator chooses which types are available.</p>';
+      document.querySelectorAll('input[name="mtype"]').forEach(function (r) { r.checked = r.value === m; });
+      if ($('type-help')) $('type-help').innerHTML = '<ul style="margin:0;padding-inline-start:18px">' + allowedTypes.map(function (t) { return '<li' + (t === m ? ' style="font-weight:600"' : '') + '>' + esc(O.MEASUREMENT_LABELS[t]) + '</li>'; }).join('') + '</ul><p class="muted" style="margin:8px 0 0">Your administrator chooses which types are available.</p>';
     }
     function syncRequired() {
       var req = requiredFields();
@@ -198,6 +231,7 @@
         (editing && c.approvalRequired && editing.approvalState === 'Approved' ? '<li>Changing the <strong>target</strong> or <strong>weight</strong> creates an approval request instead of changing it straight away.</li>' : '') + '</ul>';
       if (!editing) { $('btn-draft').hidden = !c.approvalRequired; $('btn-submit-label').textContent = c.approvalRequired ? 'Submit for approval' : 'Create'; }
       if ($('ai-help')) $('ai-help').hidden = !(lvl() === 'Objective' || lvl() === 'KeyResult');
+      $('hier-form').innerHTML = U.hierarchy({ current: lvl() });
     }
     function syncWeight() {
       var parent = O.okr($('parentId').value);
@@ -237,7 +271,30 @@
       syncParent(); syncMeasured(); syncRequired(); syncWeight();
     }
 
+    /** Ticks a step in the side navigator once every required field in it has a value. */
+    function syncSteps() {
+      var req = requiredFields(), val = readValues();
+      Object.keys(STEP_FIELDS).forEach(function (key) {
+        var need = STEP_FIELDS[key].filter(function (f) { return req.indexOf(f) >= 0 && !($('f-' + f) && $('f-' + f).hidden); });
+        var missing = need.filter(function (f) { var x = f === 'taskText' ? taskTitles().join('') : val[f]; return f === 'labels' ? !val.labels.length : x === '' || x === null || x === undefined || (typeof x === 'number' && isNaN(x)); });
+        var errs = STEP_FIELDS[key].filter(function (f) { return $(f + '-err') && !$(f + '-err').hidden; }).length;
+        var a = document.querySelector('[data-step="' + key + '"]');
+        a.classList.toggle('done', !missing.length && !errs);
+        a.classList.toggle('has-error', !!errs);
+        a.querySelector('.step-state').textContent = errs ? ' – needs attention' : !missing.length ? ' – complete' : ' – ' + missing.length + ' required field' + (missing.length > 1 ? 's' : '') + ' left';
+      });
+    }
+    document.querySelectorAll('input[name="mtype"]').forEach(function (r) {
+      r.addEventListener('change', function () {
+        $('measurementType').value = r.value;
+        $('measurementType').dispatchEvent(new Event('change'));
+      });
+    });
+
     syncParent(); syncTeams(); syncMeasured(); syncRequired(); syncWeight(); syncCo();
+    syncSteps();
+    $('form').addEventListener('input', syncSteps);
+    $('form').addEventListener('change', syncSteps);
     $('level').addEventListener('change', function () { onLevel(false); });
     $('parentId').addEventListener('change', function () {
       var par = O.okr($('parentId').value);
@@ -306,9 +363,10 @@
         if (errs[k]) { e.textContent = errs[k]; e.hidden = false; if ($(k)) { c.setAttribute('aria-invalid', 'true'); c.setAttribute('aria-describedby', k + '-err'); } }
         else { e.hidden = true; if ($(k)) { c.removeAttribute('aria-invalid'); if ($(k + '-hint')) c.setAttribute('aria-describedby', k + '-hint'); } }
       });
+      syncSteps();
       var keys = Object.keys(errs), sum = $('err-summary');
       if (!keys.length) { sum.hidden = true; return; }
-      sum.innerHTML = '<strong>Please fix ' + keys.length + ' problem' + (keys.length > 1 ? 's' : '') + ':</strong><ul style="margin:4px 0 0">' + keys.map(function (k) { return '<li><a href="#' + (k === 'labels' ? 'f-labels' : k) + '">' + esc(labels[k]) + ': ' + esc(errs[k]) + '</a></li>'; }).join('') + '</ul>';
+      sum.innerHTML = '<strong>Please fix ' + keys.length + ' problem' + (keys.length > 1 ? 's' : '') + ':</strong><ul style="margin:4px 0 0">' + keys.map(function (k) { return '<li><a href="#' + (k === 'labels' ? 'f-labels' : k === 'measurementType' ? 'f-measurementType' : k) + '">' + esc(labels[k]) + ': ' + esc(errs[k]) + '</a></li>'; }).join('') + '</ul>';
       sum.hidden = false;
       sum.focus();
     }

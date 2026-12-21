@@ -51,6 +51,11 @@
     more: '<circle cx="5.5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18.5" cy="12" r="1.4"/>',
     flask: '<path d="M9 3h6M10 3v6.5L4.6 18.4A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.4-2.6L14 9.5V3"/><path d="M7.2 15h9.6"/>',
     target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.75"/><circle cx="12" cy="12" r="1.2"/>',
+    caret: '<path d="m7 10 5 5 5-5"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.85.85c0 1.75-2.45 2.2-2.45 3.85"/><path d="M12 17.2v.3"/>',
+    arrowUp: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+    arrowDown: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+    filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
   };
   function icon(name, cls) {
     return '<svg class="icon ' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + (P[name] || '') + '</svg>';
@@ -322,8 +327,9 @@
     tabEls.forEach(function (t, i) {
       t.addEventListener('click', function () { activate(t.getAttribute('data-tab'), false, true); });
       t.addEventListener('keydown', function (e) {
-        var dir = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-        if (document.documentElement.dir === 'rtl') dir = -dir;
+        var vertical = t.closest('[aria-orientation="vertical"]');
+        var dir = vertical ? (e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0) : (e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0);
+        if (!vertical && document.documentElement.dir === 'rtl') dir = -dir;
         if (e.key === 'Home') { activate(tabEls[0].getAttribute('data-tab'), true, true); e.preventDefault(); }
         if (e.key === 'End') { activate(tabEls[tabEls.length - 1].getAttribute('data-tab'), true, true); e.preventDefault(); }
         if (dir) { activate(tabEls[(i + dir + tabEls.length) % tabEls.length].getAttribute('data-tab'), true, true); e.preventDefault(); }
@@ -333,6 +339,240 @@
     var first = tabEls.filter(function (t) { return t.getAttribute('data-tab') === wanted; })[0] || tabEls[0];
     activate(first.getAttribute('data-tab'), false, false);
     return { activate: function (n) { activate(n, false, true); } };
+  }
+
+  // ---------------------------------------------------------------- onboarding: hierarchy strip, glossary, help
+  var HIER_CAPTION = { Goal: 'Division outcome', Objective: 'Department aim', KeyResult: 'Measurable result', Initiative: 'Project', ActionItem: 'Task' };
+  /** The goal cascade as a strip of chips. opts: { current: level to highlight, captions: show a caption under each level } */
+  function hierarchy(opts) {
+    opts = opts || {};
+    return '<div class="hier' + (opts.captions ? ' hier-captions' : '') + '"><ol aria-label="How goals fit together">' + O.LEVELS.map(function (l) {
+      var on = l === opts.current;
+      return '<li class="hier-step' + (on ? ' current' : '') + '"' + (on ? ' aria-current="step"' : '') + '><span class="chip lvl lvl-' + l + '">' + esc(O.LEVEL_LABELS[l]) + '</span>' +
+        (opts.captions ? '<span class="hier-cap">' + esc(HIER_CAPTION[l]) + '</span>' : '') + '</li>';
+    }).join('') + '</ol><p class="hier-note' + (opts.current === 'Personal' ? ' current' : '') + '"><span class="chip lvl lvl-Personal">' + esc(O.LEVEL_LABELS.Personal) + 's</span> can align to any of these</p></div>';
+  }
+
+  /** Plain-language definitions of the terms the screens use. Built on demand so they follow the admin settings. */
+  function glossary() {
+    var r = O.db.config.reminders, L = O.LEVEL_LABELS;
+    return {
+      goal: [L.Goal, 'A top-level outcome for the whole division in the cycle. Its progress rolls up from its objectives.'],
+      objective: [L.Objective, 'What a department wants to achieve to support a company goal. It is described in words; its key results make it measurable.'],
+      keyresult: [L.KeyResult, 'A measurable result that shows the objective is being achieved – a number moving from a baseline to a target, or a KPI kept above or below a threshold.'],
+      initiative: [L.Initiative, 'A project or piece of work that moves a key result. Its progress can count towards the key result.'],
+      actionitem: [L.ActionItem, 'A concrete task with one owner and a due date, usually under an initiative.'],
+      personal: [L.Personal, 'A person’s own goal, for example a certificate. It can be aligned to any goal above to show contribution.'],
+      rollup: ['Roll-up', 'A parent’s progress is worked out from its children: Σ(child progress × weight) ÷ Σ(weights). A check-in on a key result updates every goal above it.'],
+      weight: ['Weight', 'How much a goal counts in its parent’s roll-up. A goal with weight 20 among siblings that add up to 100 carries 20% of the parent’s progress.'],
+      aligned: ['Aligned only', 'Linked to a parent so people can see the connection, without changing the parent’s progress.'],
+      baseline: ['Baseline', 'Where the measure stood when the goal started. Progress is measured from the baseline towards the target.'],
+      target: ['Target', 'The value to reach by the due date. It can be lower than the baseline, for example fewer outages.'],
+      threshold: ['Threshold', 'For “stay above” or “stay below” goals: the line the KPI must not cross. The goal is met while it stays on the right side.'],
+      expected: ['Expected progress', 'Where a goal should be by today if it moved evenly from its start date to its due date. Status is suggested by comparing actual with expected progress.'],
+      status: ['Status', 'On track, at risk or off track. The system suggests one from progress against expected progress; the owner can override it in a check-in.'],
+      checkin: ['Check-in', 'A short regular update: the current value, a status and a sentence about what changed. Reminders go out ' + String(r.interval || r.checkInCadence).toLowerCase() + ' on ' + r.reminderDay + '.'],
+      confidence: ['Confidence', 'The owner’s own estimate, from 1 to 10, of reaching the target. A falling confidence is an early warning even when progress looks fine.'],
+      stale: ['No recent check-in', 'No update for ' + r.staleAfterDays + ' days or more. Stale goals are flagged and, after ' + r.escalateAfterDays + ' more days, escalated.'],
+      cycle: ['Cycle', 'The period goals belong to, such as FY2026. Use the cycle picker at the top to look at a quarter or another year.'],
+      approval: ['Approval', 'New goals at some levels, and changes to targets or weights, need sign-off before they take effect. Your administrator sets who approves what.'],
+      visibility: ['Visibility', 'Who can see a goal: everyone in the division, the owning department only, or – for private goals – the owner, co-owners and their managers.'],
+    };
+  }
+  function help(key) {
+    var g = glossary()[key];
+    if (!g) return '';
+    return '<button type="button" class="help-btn" data-help="' + key + '" aria-expanded="false" aria-label="' + esc('What does “' + g[0] + '” mean?') + '">?</button>';
+  }
+  /** "Toggletip": a small explanation next to the ? button, announced through a live region. */
+  function initHelpTips() {
+    var pop = document.createElement('div');
+    pop.className = 'gloss-pop';
+    pop.setAttribute('role', 'status');
+    pop.hidden = true;
+    document.body.appendChild(pop);
+    var owner = null;
+    function close(focus) {
+      if (!owner) return;
+      pop.hidden = true;
+      pop.innerHTML = '';
+      owner.setAttribute('aria-expanded', 'false');
+      if (focus) owner.focus();
+      owner = null;
+    }
+    function open(btn) {
+      close();
+      var g = glossary()[btn.getAttribute('data-help')];
+      owner = btn;
+      btn.setAttribute('aria-expanded', 'true');
+      pop.hidden = false;
+      setTimeout(function () {
+        if (owner !== btn) return;
+        pop.innerHTML = '<strong>' + esc(g[0]) + '</strong><p>' + esc(g[1]) + '</p><button type="button" class="linklike small" data-open-help="' + esc(btn.getAttribute('data-help')) + '">Open the glossary</button>';
+        place();
+      }, 30);
+    }
+    function place() {
+      if (!owner || pop.hidden) return;
+      var rc = owner.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+      if (rc.bottom < 0 || rc.top > window.innerHeight) { close(); return; }
+      var left = Math.min(Math.max(8, rc.left + rc.width / 2 - w / 2), window.innerWidth - w - 8);
+      var top = rc.bottom + 8 + h > window.innerHeight ? rc.top - h - 8 : rc.bottom + 8;
+      pop.style.left = left + 'px';
+      pop.style.top = Math.max(8, top) + 'px';
+    }
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-help]');
+      if (b) { e.preventDefault(); if (owner === b) close(); else open(b); return; }
+      var more = e.target.closest && e.target.closest('[data-open-help]');
+      if (more) { var k = more.getAttribute('data-open-help'); close(); openHelp(k); return; }
+      if (!(e.target.closest && e.target.closest('.gloss-pop'))) close();
+    });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && owner) { e.preventDefault(); close(true); } });
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+  }
+
+  var WELCOME_KEY = 'okrDemo.welcomeDone';
+  function welcomeDone(role) { try { return !!(JSON.parse(localStorage.getItem(WELCOME_KEY) || '{}')[role]); } catch (e) { return false; } }
+  function setWelcomeDone(role, done) {
+    try { var m = JSON.parse(localStorage.getItem(WELCOME_KEY) || '{}'); if (done) m[role] = true; else delete m[role]; localStorage.setItem(WELCOME_KEY, JSON.stringify(m)); } catch (e) { /* ignore */ }
+  }
+
+  /** Help & glossary: how goals fit together, every term, keyboard shortcuts. */
+  function openHelp(focusKey) {
+    var open = document.querySelector('dialog.help-dialog[open]');
+    if (open) open.close();
+    var g = glossary(), role = O.prefs.role;
+    var order = ['goal', 'objective', 'keyresult', 'initiative', 'actionitem', 'personal', 'rollup', 'weight', 'aligned', 'baseline', 'target', 'threshold', 'expected', 'status', 'checkin', 'confidence', 'stale', 'cycle', 'approval', 'visibility'];
+    var dlg = document.createElement('dialog');
+    dlg.className = 'dialog dialog-wide help-dialog';
+    dlg.setAttribute('aria-labelledby', 'help-title');
+    dlg.innerHTML = '<div class="dialog-inner"><div class="dialog-head"><h2 id="help-title">' + icon('info') + 'Help &amp; glossary</h2><button type="button" class="icon-btn" data-close aria-label="Close">' + icon('close') + '</button></div>' +
+      '<section aria-labelledby="hh-1"><h3 id="hh-1">How goals fit together</h3><p class="small muted">Each level supports the one above it. Progress flows upwards: a check-in on a key result updates its objective and company goal.</p>' + hierarchy({ captions: true }) + '</section>' +
+      '<section aria-labelledby="hh-2"><h3 id="hh-2">Glossary</h3><dl class="gloss-list">' + order.map(function (k) {
+        return '<div class="gloss-item" id="gl-' + k + '"><dt>' + esc(g[k][0]) + '</dt><dd>' + esc(g[k][1]) + '</dd></div>';
+      }).join('') + '</dl></section>' +
+      '<section aria-labelledby="hh-3"><h3 id="hh-3">Keyboard shortcuts</h3><dl class="keys">' +
+        '<div><dt><kbd class="kbd">' + (IS_MAC ? '⌘' : 'Ctrl') + '</kbd> <kbd class="kbd">K</kbd> or <kbd class="kbd">/</kbd></dt><dd>Search goals and pages</dd></div>' +
+        '<div><dt><kbd class="kbd">?</kbd></dt><dd>Open this help</dd></div>' +
+        '<div><dt><kbd class="kbd">↑</kbd> <kbd class="kbd">↓</kbd> <kbd class="kbd">Enter</kbd></dt><dd>Move through search results and menus, then open</dd></div>' +
+        '<div><dt><kbd class="kbd">Esc</kbd></dt><dd>Close a menu, popup or dialog</dd></div></dl></section>' +
+      '<div class="demo-row"><div><h3>Getting started</h3><p class="small muted">The welcome card on Home explains what the ' + esc(O.ROLE_LABELS[role]) + ' role does here.</p></div>' +
+      '<a class="btn" href="index.html" id="help-welcome">' + icon('home') + '<span>Show the welcome card again</span></a></div></div>';
+    document.body.appendChild(dlg);
+    dlg.addEventListener('close', function () { dlg.remove(); });
+    dlg.querySelector('[data-close]').addEventListener('click', function () { dlg.close(); });
+    dlg.querySelector('#help-welcome').addEventListener('click', function () { setWelcomeDone(role, false); });
+    dlg.showModal();
+    var target = focusKey && dlg.querySelector('#gl-' + focusKey);
+    if (target) { target.classList.add('flash'); target.scrollIntoView({ block: 'center' }); }
+  }
+
+  /** Home: what this role does in the system, the first time they arrive. */
+  var WELCOME = {
+    Executive: ['You see the whole division: how company goals are doing, where they are at risk, and the requests that need your sign-off.',
+      [['reports', 'Follow company progress', 'Status, trends and department comparisons.', 'reports.html'], ['approvals', 'Decide on requests', 'New company goals and changes to targets and weights.', 'approvals.html'], ['meetings', 'Discuss goals in 1:1s', 'Goals are added to the agenda automatically.', 'meetings.html']]],
+    VDO: ['You shape the objectives under each company goal and approve them, and you keep an eye on progress across departments.',
+      [['explorer', 'Review the cascade', 'Company goals, objectives and their key results.', 'explorer.html'], ['approvals', 'Approve objectives', 'New objectives and target or weight changes.', 'approvals.html'], ['reports', 'Compare departments', 'Progress and status by department.', 'reports.html']]],
+    DepartmentCoordinator: ['You keep your department’s goals in good shape: approve key results, follow up on stale goals and help owners check in.',
+      [['checkin', 'Update goals together', 'Quick update several goals in one go.', 'checkin.html?mode=quick&scope=all'], ['approvals', 'Approve key results', 'New key results and changes in your department.', 'approvals.html'], ['explorer', 'Find goals that need attention', 'Overdue, stale or due soon.', 'explorer.html?flag=attention']]],
+    OkrChampion: ['You help people write good goals and keep them updated. You can check in on behalf of your department.',
+      [['ai', 'Draft goals with AI Assist', 'Objectives with key results, in seconds.', 'okr-edit.html'], ['checkin', 'Keep check-ins flowing', 'Quick update several goals in one go.', 'checkin.html?mode=quick&scope=all'], ['explorer', 'Spot weak key results', 'Find stale or off-track goals.', 'explorer.html?flag=attention']]],
+    Employee: ['You own a few goals. Check in on them regularly, add your own individual goals, and talk them through in your 1:1s.',
+      [['checkin', 'Check in on your goals', 'A value, a status and one sentence – a minute each.', 'checkin.html?mode=quick'], ['plus', 'Add an individual goal', 'Align it to a team goal to show your contribution.', 'okr-edit.html?level=Personal'], ['meetings', 'Prepare your 1:1', 'Your goals are on the agenda.', 'meetings.html']]],
+    PlatformAdmin: ['You set up how goals work: cycles, goal types and their rules, who may do what, reminders and data connections.',
+      [['admin', 'Set up cycles and goal types', 'Terminology, approvals and required fields.', 'admin.html?tab=cycles'], ['people', 'Manage roles and permissions', 'Who can create, edit, approve and export.', 'admin.html?tab=roles'], ['sync', 'Connect data sources', 'Power BI, Excel and APIs update key results.', 'admin.html?tab=connections']]],
+  };
+  function welcomeCard() {
+    var role = O.prefs.role, w = WELCOME[role];
+    if (!w || welcomeDone(role)) return '';
+    return '<section class="card welcome-card" id="welcome" aria-labelledby="welcome-h"><div class="welcome-head"><div><p class="eyebrow">Getting started · ' + esc(O.ROLE_LABELS[role]) + '</p><h2 id="welcome-h">Welcome to the OKR Management System</h2><p class="welcome-lead">' + esc(w[0]) + '</p></div>' +
+      '<button type="button" class="icon-btn" data-welcome-close aria-label="Dismiss the welcome card">' + icon('close') + '</button></div>' +
+      '<div class="welcome-body"><div class="welcome-hier"><h3>How goals fit together</h3>' + hierarchy({ captions: true }) + '</div>' +
+      '<ul class="welcome-tiles">' + w[1].map(function (t) {
+        return '<li><a href="' + t[3] + '"><span class="focus-icon" aria-hidden="true">' + icon(t[0]) + '</span><span class="focus-text"><strong>' + esc(t[1]) + '</strong><span>' + esc(t[2]) + '</span></span>' + icon('chevron', 'tile-arrow') + '</a></li>';
+      }).join('') + '</ul></div>' +
+      '<div class="welcome-foot"><button type="button" class="btn btn-subtle btn-sm" data-open-help="">' + icon('info') + '<span>Help &amp; glossary</span></button><button type="button" class="btn btn-sm" data-welcome-close>Got it</button></div></section>';
+  }
+  function initWelcome() {
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-welcome-close]');
+      if (!b) return;
+      setWelcomeDone(O.prefs.role, true);
+      var card = document.getElementById('welcome');
+      if (card) card.remove();
+      toast('Welcome card hidden', 'success', 'Bring it back any time from Help & glossary (the ? at the top).');
+      var h = document.querySelector('#main h1');
+      if (h) { h.setAttribute('tabindex', '-1'); h.focus(); }
+    });
+  }
+
+  // ---------------------------------------------------------------- dropdown menu
+  /**
+   * A button that opens a menu of actions.
+   * opts: { label, icon, cls, ariaLabel, title, disabled, items: [{ label, icon, href, id, attrs, danger, disabled, divider }] }
+   * Items with an id keep their own click listeners; the menu closes after any item is chosen.
+   */
+  function menu(opts) {
+    var items = (opts.items || []).filter(Boolean).map(function (it) {
+      if (it.divider) return '<div class="menu-sep" role="separator"></div>';
+      var inner = (it.icon ? icon(it.icon) : '<span class="menu-noicon" aria-hidden="true"></span>') + '<span>' + esc(it.label) + '</span>' + (it.hint ? '<span class="menu-hint">' + esc(it.hint) + '</span>' : '');
+      var cls = 'menu-item' + (it.danger ? ' danger' : '');
+      var extra = (it.id ? ' id="' + esc(it.id) + '"' : '') + (it.attrs || '') + (it.title ? ' title="' + esc(it.title) + '"' : '');
+      if (it.href && !it.disabled) return '<a role="menuitem" tabindex="-1" class="' + cls + '" href="' + esc(it.href) + '"' + extra + '>' + inner + '</a>';
+      return '<button type="button" role="menuitem" tabindex="-1" class="' + cls + '"' + extra + (it.disabled ? ' aria-disabled="true"' : '') + '>' + inner + '</button>';
+    }).join('');
+    return '<div class="menu-wrap"><button type="button" class="btn ' + (opts.cls || '') + '" aria-haspopup="menu" aria-expanded="false" data-menu-btn' +
+      (opts.ariaLabel ? ' aria-label="' + esc(opts.ariaLabel) + '"' : '') + (opts.title ? ' title="' + esc(opts.title) + '"' : '') + (opts.disabled ? ' disabled' : '') + '>' +
+      (opts.icon ? icon(opts.icon) : '') + (opts.label ? '<span>' + esc(opts.label) + '</span>' : '') + (opts.label ? icon('caret', 'caret') : '') + '</button>' +
+      '<div class="menu" role="menu"' + (opts.label || opts.ariaLabel ? ' aria-label="' + esc(opts.label || opts.ariaLabel) + '"' : '') + ' hidden>' + items + '</div></div>';
+  }
+  function initMenus() {
+    function itemsOf(m) { return Array.prototype.slice.call(m.querySelectorAll('[role="menuitem"]')); }
+    function close(wrap, focusBtn) {
+      var btn = wrap.querySelector('[data-menu-btn]'), m = wrap.querySelector('.menu');
+      if (m.hidden) return;
+      m.hidden = true;
+      btn.setAttribute('aria-expanded', 'false');
+      if (focusBtn) btn.focus();
+    }
+    function closeAll(except) { document.querySelectorAll('.menu-wrap').forEach(function (w) { if (w !== except) close(w); }); }
+    function open(wrap, last) {
+      closeAll(wrap);
+      var btn = wrap.querySelector('[data-menu-btn]'), m = wrap.querySelector('.menu');
+      m.hidden = false;
+      m.classList.toggle('menu-up', btn.getBoundingClientRect().bottom + m.offsetHeight + 12 > window.innerHeight && btn.getBoundingClientRect().top > m.offsetHeight + 12);
+      btn.setAttribute('aria-expanded', 'true');
+      var list = itemsOf(m);
+      if (list.length) list[last ? list.length - 1 : 0].focus();
+    }
+    document.addEventListener('click', function (e) {
+      var btn = e.target.closest && e.target.closest('[data-menu-btn]');
+      var wrap = e.target.closest && e.target.closest('.menu-wrap');
+      if (btn) { if (btn.getAttribute('aria-expanded') === 'true') close(wrap); else open(wrap); return; }
+      var item = e.target.closest && e.target.closest('.menu [role="menuitem"]');
+      if (item && item.getAttribute('aria-disabled') === 'true') { e.preventDefault(); return; }
+      if (item) { close(wrap, !item.href); return; }
+      closeAll();
+    });
+    document.addEventListener('keydown', function (e) {
+      var btn = e.target.closest && e.target.closest('[data-menu-btn]');
+      if (btn && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); open(btn.closest('.menu-wrap'), e.key === 'ArrowUp'); return; }
+      var m = e.target.closest && e.target.closest('.menu');
+      if (!m) return;
+      var list = itemsOf(m), i = list.indexOf(document.activeElement), wrap = m.closest('.menu-wrap');
+      if (e.key === 'ArrowDown') { e.preventDefault(); list[(i + 1) % list.length].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); list[(i - 1 + list.length) % list.length].focus(); }
+      else if (e.key === 'Home') { e.preventDefault(); list[0].focus(); }
+      else if (e.key === 'End') { e.preventDefault(); list[list.length - 1].focus(); }
+      else if (e.key === 'Escape') { e.preventDefault(); close(wrap, true); }
+      else if (e.key === 'Tab') close(wrap);
+      else if (e.key.length === 1 && /\S/.test(e.key)) {
+        var next = list.slice(i + 1).concat(list.slice(0, i + 1)).filter(function (el) { return el.textContent.trim().toLowerCase().indexOf(e.key.toLowerCase()) === 0; })[0];
+        if (next) next.focus();
+      }
+    });
   }
 
   // ---------------------------------------------------------------- page shell
@@ -425,6 +665,7 @@
       '<div class="topbar-controls">' +
       '<label class="cycle-pick" title="Cycle and period">' + icon('calendar') + '<span class="sr-only">Cycle and period</span><select id="period-select">' + cycleOptions + '</select></label>' +
       (O.db.config.ai.enabled ? '<button type="button" class="btn btn-ai" id="ai-open" aria-haspopup="dialog" aria-controls="ai-drawer">' + icon('ai') + '<span>AI Assist</span></button>' : '') +
+      '<button type="button" class="icon-btn help-top" id="help-open" aria-label="Help and glossary" title="Help &amp; glossary (?)">' + icon('help') + '</button>' +
       bell +
       '<button type="button" class="me-btn" data-demo-open aria-label="' + esc('Viewing as ' + me.displayName + ', ' + O.ROLE_LABELS[role] + ' – switch persona') + '">' + avatar(me.id, 32) +
       '<span class="me-text" aria-hidden="true"><strong>' + esc(me.displayName) + '</strong><span>' + esc(O.ROLE_LABELS[role]) + '</span></span></button>' +
@@ -451,8 +692,12 @@
       if (e.target.closest && e.target.closest('[data-demo-open]')) { e.preventDefault(); openDemo(navKey); }
     });
     document.getElementById('more-open').addEventListener('click', function () { openMore(navKey); });
+    initMenus();
     initSearch();
     initBell();
+    initHelpTips();
+    initWelcome();
+    document.getElementById('help-open').addEventListener('click', function () { openHelp(); });
     initTooltip();
     initTableToggles();
     initAi();
@@ -520,11 +765,12 @@
     dlg.innerHTML = '<div class="dialog-inner"><div class="dialog-head"><h2>All pages</h2><button type="button" class="icon-btn" data-close aria-label="Close">' + icon('close') + '</button></div>' +
       '<nav class="sheet-nav" aria-label="All pages">' + navGroupsHtml(navKey, navCounts(), 'sheet') +
       (O.can.nav('notifications') ? '<div class="nav-group"><ul><li>' + navLink('notifications', navKey, navCounts()) + '</li></ul></div>' : '') + '</nav>' +
-      '<button type="button" class="btn" data-demo-open>' + icon('flask') + '<span>Demo settings</span></button></div>';
+      '<div class="row"><button type="button" class="btn" data-sheet-help>' + icon('help') + '<span>Help &amp; glossary</span></button><button type="button" class="btn" data-demo-open>' + icon('flask') + '<span>Demo settings</span></button></div></div>';
     document.body.appendChild(dlg);
     dlg.addEventListener('close', function () { dlg.remove(); });
     dlg.querySelector('[data-close]').addEventListener('click', function () { dlg.close(); });
     dlg.querySelector('[data-demo-open]').addEventListener('click', function () { dlg.close(); });
+    dlg.querySelector('[data-sheet-help]').addEventListener('click', function () { dlg.close(); openHelp(); });
     dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
     dlg.showModal();
   }
@@ -602,6 +848,7 @@
       var typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
       if ((e.key === 'k' || e.key === 'K') && (e.ctrlKey || e.metaKey) && !e.altKey) { e.preventDefault(); input.focus(); input.select(); }
       else if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector('dialog[open]')) { e.preventDefault(); input.focus(); }
+      else if (e.key === '?' && !typing && !e.ctrlKey && !e.metaKey && !document.querySelector('dialog[open]')) { e.preventDefault(); openHelp(); }
     });
   }
 
@@ -817,6 +1064,6 @@
     progress: progress, avatar: avatar, person: person, flagChips: flagChips, okrLink: okrLink, kpi: kpi, breadcrumb: breadcrumb,
     pageHeader: pageHeader, empty: empty, selectOptions: selectOptions, tabButton: tabButton, tabPanel: tabPanel,
     chartCard: chartCard, simpleTable: simpleTable, statusDonut: statusDonut, statusTable: statusTable, hbars: hbars, vbars: vbars, progressLine: progressLine,
-    insightsHtml: insightsHtml, toast: toast, flash: flash, dialog: dialog, tabs: tabs, shell: shell, setAiContext: setAiContext, openAi: openAi, refreshNav: refreshNav, openDemo: openDemo, confirmReset: confirmReset,
+    insightsHtml: insightsHtml, toast: toast, flash: flash, dialog: dialog, tabs: tabs, shell: shell, setAiContext: setAiContext, openAi: openAi, refreshNav: refreshNav, openDemo: openDemo, confirmReset: confirmReset, menu: menu, hierarchy: hierarchy, help: help, openHelp: openHelp, welcomeCard: welcomeCard,
   };
 })();
